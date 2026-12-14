@@ -40,7 +40,7 @@ namespace ZeffStudio.Framework.Tests
             var music = new MusicPlayer(loader, volume, sourceA, sourceB, defaultFadeSeconds: 1f);
 
             Task play1 = music.PlayAsync("bgm/town", new MusicPlayOptions { Volume = 1f, Loop = true, FadeSeconds = 0f });
-            backend.LastOperation<AudioClip>().CompleteSuccess(new AudioClip { name = "Town" });
+            backend.LastOperation<AudioClip>().CompleteSuccess(TestAssetFactory.CreateAudioClip("Town"));
             await play1;
 
             Assert.AreEqual(1, music.ActiveClipLeaseCount);
@@ -48,7 +48,7 @@ namespace ZeffStudio.Framework.Tests
 
             // Crossfade into Battle theme over 1.0s.
             Task play2 = music.PlayAsync("bgm/battle", new MusicPlayOptions { Volume = 1f, Loop = true, FadeSeconds = 1f });
-            backend.LastOperation<AudioClip>().CompleteSuccess(new AudioClip { name = "Battle" });
+            backend.LastOperation<AudioClip>().CompleteSuccess(TestAssetFactory.CreateAudioClip("Battle"));
             await play2;
 
             // Mid-crossfade: BOTH leases must stay alive.
@@ -84,11 +84,11 @@ namespace ZeffStudio.Framework.Tests
 
             Assert.IsTrue(slowTrackTask.IsCanceled);
 
-            fastOp.CompleteSuccess(new AudioClip { name = "FastTrack" });
+            fastOp.CompleteSuccess(TestAssetFactory.CreateAudioClip("FastTrack"));
             await fastTrackTask;
 
             // Slow track finishes later -> must be released immediately without overwriting FastTrack.
-            slowOp.CompleteSuccess(new AudioClip { name = "SlowTrack" });
+            slowOp.CompleteSuccess(TestAssetFactory.CreateAudioClip("SlowTrack"));
             Assert.AreEqual("FastTrack", music.CurrentClipName);
             Assert.AreEqual(0, backend.GetActiveRefCount("bgm/slow"));
             Assert.AreEqual(1, backend.GetActiveRefCount("bgm/fast"));
@@ -114,7 +114,7 @@ namespace ZeffStudio.Framework.Tests
                 });
 
             var sfx = new SfxPlayer(loader, volume, sourcePool, ownsSourcePool: true, isGlobalAudioPaused: () => globalPaused);
-            var boomClip = new AudioClip { name = "Explosion" };
+            AudioClip boomClip = TestAssetFactory.CreateAudioClip("Explosion");
 
             // Start 2 overlapping Addressables playbacks of the same clip.
             Task<AudioPlaybackHandle> t1 = sfx.PlayAsync("sfx/boom");

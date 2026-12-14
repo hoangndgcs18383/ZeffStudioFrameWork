@@ -15,7 +15,7 @@ namespace ZeffStudio.Framework.Tests
         {
             var backend = new FakeAddressablesBackend();
             var loader = new AddressablesAssetLoader(backend, new FrameworkLogger(FrameworkLogLevel.None));
-            var clip = new AudioClip { name = "SwordSwing" };
+            AudioClip clip = TestAssetFactory.CreateAudioClip("SwordSwing");
 
             Task<AssetLease<AudioClip>> loadTask = loader.LoadAssetAsync<AudioClip>("sfx/sword");
             FakeAddressablesOperation<AudioClip> op = backend.LastOperation<AudioClip>();
@@ -80,7 +80,7 @@ namespace ZeffStudio.Framework.Tests
             Assert.AreEqual(0, op.ReleaseCallCount); // Underlying op not done yet.
 
             // Later, Addressables completes the load -> loader must release it immediately.
-            op.CompleteSuccess(new AudioClip { name = "Level1Bgm" });
+            op.CompleteSuccess(TestAssetFactory.CreateAudioClip("Level1Bgm"));
 
             Assert.AreEqual(0, loader.ActiveAssetLeaseCount);
             Assert.AreEqual(0, backend.GetActiveRefCount("bgm/level1"));
@@ -92,7 +92,7 @@ namespace ZeffStudio.Framework.Tests
         {
             var backend = new FakeAddressablesBackend();
             var loader = new AddressablesAssetLoader(backend, new FrameworkLogger(FrameworkLogLevel.None));
-            var sharedClip = new AudioClip { name = "SharedExplosion" };
+            AudioClip sharedClip = TestAssetFactory.CreateAudioClip("SharedExplosion");
 
             Task<AssetLease<AudioClip>> taskA = loader.LoadAssetAsync<AudioClip>("sfx/explosion");
             FakeAddressablesOperation<AudioClip> opA = backend.LastOperation<AudioClip>();

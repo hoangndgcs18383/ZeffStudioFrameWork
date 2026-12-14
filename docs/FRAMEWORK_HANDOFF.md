@@ -10,7 +10,7 @@
 - **Audio**: Tách riêng `MusicPlayer` (BGM + crossfade) và `SfxPlayer` (dùng pooled `AudioSource`), tích hợp `AudioMixer` / `AudioConfig` / `AudioCue` (`ScriptableObject`), tái sử dụng được `AudioSource` có sẵn, chỉ trả source khi phát xong hoặc dừng và giữ `AudioClip` Addressables tới khi mọi lượt phát kết thúc.
 - **Bootstrap**: Composition root tường minh (`FrameworkServices`, `FrameworkBootstrap`), không dùng Singleton global.
 - **UniTask Integration**: Hỗ trợ song song cả **C# `Task`** và **`UniTask`**, tách biệt bằng cờ biên dịch `ZEFF_UNITASK` (và cờ tắt chủ động `ZEFF_DISABLE_UNITASK`).
-- **Editor Tools**: Cửa sổ `Window -> Zeff Studio -> Framework Debugger`, custom Inspector `AudioCueEditor`, menu bật/tắt cờ `Tools -> Zeff Studio -> Async Flag`.
+- **Editor Tools**: Cửa sổ hướng dẫn tự mở khi mở project `Window -> Zeff Studio -> Getting Started Guide` (có nút `Không hiện lại nữa` lưu theo project), cửa sổ debug Play Mode `Window -> Zeff Studio -> Framework Debugger`, custom Inspector `AudioCueEditor`, menu bật/tắt cờ `Tools -> Zeff Studio -> Async Flag`.
 
 ### Kết quả khảo sát repo ban đầu
 - Repo `hoangndgcs18383/ZeffStudioFrameWork` ban đầu hoàn toàn trống (chưa có commit, chưa có `ProjectSettings/ProjectVersion.txt`, `Packages/manifest.json`, `.asmdef`, script cũ hay `AGENTS.md`).
@@ -28,7 +28,7 @@
 | **Audio** | Hoàn tất (đã test bằng `dotnet`) | `AudioService`, `MusicPlayer`, `SfxPlayer`, `AudioVolumeController`, `AudioConfig`, `AudioCue`, `PooledAudioSource` | `Runtime/Audio/AudioService.cs`<br>`Runtime/Audio/MusicPlayer.cs`<br>`Runtime/Audio/SfxPlayer.cs`<br>`Runtime/Audio/AudioVolumeController.cs`<br>`Runtime/Audio/AudioSourceAdapter.cs`<br>`Runtime/Audio/AudioConfig.cs`<br>`Runtime/Audio/AudioCue.cs`<br>`Runtime/Audio/AudioPlayTypes.cs` | `FrameworkServices` khởi tạo `AudioService` **thứ 3** (sau Addressables và PoolRegistry) | `FrameworkServices.Dispose()` dọn **đầu tiên** (thứ tự 1) trước Pooling và Addressables |
 | **Bootstrap** | Hoàn tất (đã test bằng `dotnet`) | `FrameworkServices`, `FrameworkBootstrap` | `Runtime/Bootstrap/FrameworkServices.cs`<br>`Runtime/Bootstrap/FrameworkBootstrap.cs` | `FrameworkBootstrap.Awake()` (hoặc khởi tạo trực tiếp `new FrameworkServices(...)` trong DI container) | `FrameworkBootstrap.OnDestroy()` -> `FrameworkServices.Dispose()` |
 | **UniTask** | Hoàn tất (đã test bằng `dotnet` cả bật/tắt flag) | `AddressablesUniTaskExtensions`, `PoolUniTaskExtensions`, `AudioUniTaskExtensions` | `Runtime/UniTask/AddressablesUniTaskExtensions.cs`<br>`Runtime/UniTask/PoolUniTaskExtensions.cs`<br>`Runtime/UniTask/AudioUniTaskExtensions.cs` | Extension methods tĩnh, chỉ biên dịch khi `ZEFF_UNITASK && !ZEFF_DISABLE_UNITASK` | Dùng chung vòng đời với service gốc |
-| **Editor** | Hoàn tất (đã kiểm tra biên dịch với `UNITY_EDITOR`, chờ kiểm tra UI trong Unity Editor) | `FrameworkDebuggerWindow`, `AudioCueEditor`, `AsyncFlagMenuItems` | `Editor/FrameworkDebuggerWindow.cs`<br>`Editor/AudioCueEditor.cs`<br>`Editor/AsyncFlagMenuItems.cs` | Menu `Window -> Zeff Studio -> Framework Debugger` & `Tools -> Zeff Studio -> Async Flag` | Tự dọn khi đóng cửa sổ Editor |
+| **Editor** | Hoàn tất (đã kiểm tra biên dịch với `UNITY_EDITOR`, chờ kiểm tra UI trong Unity Editor) | `FrameworkWelcomeWindow`, `FrameworkDebuggerWindow`, `AudioCueEditor`, `AsyncFlagMenuItems` | `Editor/FrameworkWelcomeWindow.cs`<br>`Editor/FrameworkDebuggerWindow.cs`<br>`Editor/AudioCueEditor.cs`<br>`Editor/AsyncFlagMenuItems.cs` | Tự mở 1 lần/phiên khi mở project (`[InitializeOnLoad]` + `SessionState` + `EditorPrefs`), hoặc mở lại qua `Window -> Zeff Studio -> Getting Started Guide` / `Framework Debugger` | Tự dọn khi đóng cửa sổ Editor |
 
 ---
 
@@ -163,6 +163,10 @@ sfxHandle.Stop(); // Dừng sớm (tự giải phóng clip lease & trả AudioSo
   - Pooling: Rent/Return, reset `IPoolable`, chặn double-return (cả `LogWarningAndIgnore` lẫn `ThrowException`), `AddressablesPrefabPool` gộp concurrent load thành 1 lần tải, `Dispose()` hủy toàn bộ active + idle **trước** khi release `AssetLease<GameObject>`, và `Dispose()` khi prefab đang load vẫn release handle an toàn.
   - Audio: Công thức linear->dB & fallback volume khi không có mixer, `MusicPlayer` giữ clip cũ trong suốt crossfade cho tới khi fade-out xong và hủy track cũ nếu đổi track giữa chừng, `SfxPlayer` không trả source khi đang phát / đang pause / `AudioListener.pause`, chỉ trả source + release clip lease khi phát xong hoặc dừng, nhiều SFX trùng clip giữ clip tới khi lượt phát cuối kết thúc.
   - Common & Bootstrap: `LeaseBag` LIFO & auto-dispose khi thêm sau khi đã dispose, `SceneCancellationScope`, `FrameworkServices.Dispose()` dọn đúng thứ tự `Audio -> Pools -> Addressables`.
+
+- **Đã kiểm tra biên dịch thực tế trên Unity Editor (phản hồi người dùng)**:
+  - Toàn bộ `Runtime/`, `Editor/`, `Samples~/` biên dịch sạch (0 lỗi).
+  - Phát hiện và đã sửa toàn bộ 12 vị trí `new AudioClip { name = ... }` (`CS1729`) trong `Tests/Runtime/` (`AddressablesAssetLoaderTests.cs`, `AudioTests.cs`, `UniTaskIntegrationTests.cs`) sang `TestAssetFactory.CreateAudioClip(...)` dùng `AudioClip.Create(name, 1, 1, 44100, false)`.
 
 ### 6.2. Cách kiểm tra thực tế trong Unity Editor (phần CHƯA kiểm tra vì môi trường không có Unity Editor)
 1. Cài package vào một Unity project (Unity 2022.3 LTS hoặc Unity 6) qua **Package Manager -> Add package from disk...** (chọn `package.json`) hoặc Git URL.

@@ -9,6 +9,14 @@ using ZeffStudio.Framework.Pooling;
 
 namespace ZeffStudio.Framework.Tests
 {
+    public static class TestAssetFactory
+    {
+        public static AudioClip CreateAudioClip(string name)
+        {
+            return AudioClip.Create(name, 1, 1, 44100, false);
+        }
+    }
+
     /// <summary>
     /// Deterministic test double for <see cref="IAddressablesOperation{T}"/>.
     /// Allows tests to trigger completion, failure, and verify exact release counts.

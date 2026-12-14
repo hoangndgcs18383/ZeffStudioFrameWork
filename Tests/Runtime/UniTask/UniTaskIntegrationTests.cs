@@ -27,13 +27,13 @@ namespace ZeffStudio.Framework.Tests.UniTaskIntegration
             UniTask<AssetLease<AudioClip>> canceledLoad = loader.LoadAssetUniTaskAsync<AudioClip>("sfx/canceled", cts.Token);
             FakeAddressablesOperation<AudioClip> canceledOp = backend.LastOperation<AudioClip>();
             cts.Cancel();
-            canceledOp.CompleteSuccess(new AudioClip { name = "Late" });
+            canceledOp.CompleteSuccess(TestAssetFactory.CreateAudioClip("Late"));
             Assert.AreEqual(1, canceledOp.ReleaseCallCount);
             Assert.AreEqual(0, backend.GetActiveRefCount("sfx/canceled"));
 
             // 2. Addressables LoadAssetUniTaskAsync success + release
             UniTask<AssetLease<AudioClip>> loadUniTask = loader.LoadAssetUniTaskAsync<AudioClip>("sfx/hit");
-            backend.LastOperation<AudioClip>().CompleteSuccess(new AudioClip { name = "Hit" });
+            backend.LastOperation<AudioClip>().CompleteSuccess(TestAssetFactory.CreateAudioClip("Hit"));
             AssetLease<AudioClip> lease = await loadUniTask;
             Assert.IsTrue(lease.IsValid);
             lease.Release();
@@ -55,7 +55,7 @@ namespace ZeffStudio.Framework.Tests.UniTaskIntegration
             var volume = new AudioVolumeController();
             var music = new MusicPlayer(loader, volume, new FakeAudioSourceAdapter(), new FakeAudioSourceAdapter(), 0f);
             UniTask musicTask = music.PlayUniTaskAsync("bgm/menu");
-            backend.LastOperation<AudioClip>().CompleteSuccess(new AudioClip { name = "MenuBgm" });
+            backend.LastOperation<AudioClip>().CompleteSuccess(TestAssetFactory.CreateAudioClip("MenuBgm"));
             await musicTask;
             Assert.AreEqual("MenuBgm", music.CurrentClipName);
             music.Dispose();
@@ -64,7 +64,7 @@ namespace ZeffStudio.Framework.Tests.UniTaskIntegration
             var sfxSource = new FakeAudioSourceAdapter();
             var sfx = new SfxPlayer(loader, volume, new ObjectPool<IAudioSourceAdapter>(() => sfxSource));
             UniTask<AudioPlaybackHandle> sfxTask = sfx.PlayUniTaskAsync("sfx/click");
-            backend.LastOperation<AudioClip>().CompleteSuccess(new AudioClip { name = "Click" });
+            backend.LastOperation<AudioClip>().CompleteSuccess(TestAssetFactory.CreateAudioClip("Click"));
             AudioPlaybackHandle handle = await sfxTask;
             Assert.IsTrue(handle.IsValid);
             handle.Stop();
