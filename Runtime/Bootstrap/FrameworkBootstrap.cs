@@ -28,8 +28,16 @@ namespace ZeffStudio.Framework.Bootstrap
         [SerializeField] private AudioSource existingSecondaryMusicSource;
         [SerializeField] private PooledAudioSource existingSfxSourcePrefab;
 
+        [Header("UI & Persistence (Optional)")]
+        [SerializeField] private Transform uiRoot;
+        [SerializeField] private bool autoLoadAudioSettings;
+        [SerializeField] private bool autoSaveAudioSettings;
+        [SerializeField] private string audioSettingsSlotKey = AudioSettingsSaveAdapter.DefaultSlotKey;
+
         private FrameworkServices _services;
         private GameObject _poolsRoot;
+        private GameObject _generatedUiRoot;
+        private System.IDisposable _audioAutoSaveHandle;
 
         /// <summary>
         /// Accesses the hosted <see cref="FrameworkServices"/>. Lazily initializes if accessed
@@ -79,6 +87,12 @@ namespace ZeffStudio.Framework.Bootstrap
         {
             SceneManager.sceneUnloaded -= HandleSceneUnloaded;
 
+            if (_audioAutoSaveHandle != null)
+            {
+                _audioAutoSaveHandle.Dispose();
+                _audioAutoSaveHandle = null;
+            }
+
             if (_services != null)
             {
                 _services.Dispose();
@@ -89,6 +103,12 @@ namespace ZeffStudio.Framework.Bootstrap
             {
                 Destroy(_poolsRoot);
                 _poolsRoot = null;
+            }
+
+            if (_generatedUiRoot != null)
+            {
+                Destroy(_generatedUiRoot);
+                _generatedUiRoot = null;
             }
         }
 
@@ -101,6 +121,14 @@ namespace ZeffStudio.Framework.Bootstrap
 
             _poolsRoot = new GameObject("[Zeff.Pools]");
             _poolsRoot.transform.SetParent(transform, false);
+
+            Transform resolvedUiRoot = uiRoot;
+            if (resolvedUiRoot == null)
+            {
+                _generatedUiRoot = new GameObject("[Zeff.UI]");
+                _generatedUiRoot.transform.SetParent(transform, false);
+                resolvedUiRoot = _generatedUiRoot.transform;
+            }
 
             var audioHostOptions = new AudioHostOptions
             {
@@ -115,7 +143,22 @@ namespace ZeffStudio.Framework.Bootstrap
                 audioHostOptions: audioHostOptions,
                 defaultPoolContainerRoot: _poolsRoot.transform,
                 logLevel: logLevel,
-                instanceName: gameObject.name);
+                instanceName: gameObject.name,
+                uiRoot: resolvedUiRoot);
+
+            string slotKey = string.IsNullOrWhiteSpace(audioSettingsSlotKey)
+                ? AudioSettingsSaveAdapter.DefaultSlotKey
+                : audioSettingsSlotKey;
+
+            if (autoLoadAudioSettings)
+            {
+                AudioSettingsSaveAdapter.LoadAndApply(_services.Save, _services.Audio.Volume, slotKey);
+            }
+
+            if (autoSaveAudioSettings)
+            {
+                _audioAutoSaveHandle = AudioSettingsSaveAdapter.AttachAutoSave(_services.Save, _services.Audio.Volume, slotKey);
+            }
         }
 
         private void HandleSceneUnloaded(Scene scene)

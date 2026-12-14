@@ -1,0 +1,17 @@
+{
+  "name": "ZeffStudio.Framework.UI",
+  "rootNamespace": "ZeffStudio.Framework.UI",
+  "references": [
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

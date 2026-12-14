@@ -386,6 +386,16 @@ namespace ZeffStudio.Framework.Addressables
             }
         }
 
+        /// <summary>
+        /// Returns a stable human-readable identifier for <paramref name="key"/> (including
+        /// <c>AssetReference</c> GUIDs) using the configured <see cref="IAddressablesBackend"/>.
+        /// </summary>
+        public string DescribeKey(object key)
+        {
+            _backend.ValidateKey(key, out string keyDescription, out _);
+            return keyDescription ?? "<null>";
+        }
+
         public void Dispose()
         {
             if (_isDisposed)

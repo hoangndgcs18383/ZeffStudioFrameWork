@@ -1,8 +1,8 @@
 {
   "name": "com.zeffstudio.framework",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Zeff Studio Framework",
-  "description": "Shared Unity framework providing explicit-ownership Addressables loading, Object/Prefab/Addressables Pooling, and Music/SFX Audio management with optional UniTask support.",
+  "description": "Shared Unity framework providing explicit-ownership Addressables, Pooling, Music/SFX Audio, Typed EventBus, Atomic Versioned Save, SceneFlow, and Layered UI management with optional UniTask support.",
   "unity": "2022.3",
   "license": "MIT",
   "keywords": [
@@ -11,6 +11,10 @@
     "addressables",
     "pooling",
     "audio",
+    "messaging",
+    "save",
+    "sceneflow",
+    "ui",
     "unitask"
   ],
   "dependencies": {

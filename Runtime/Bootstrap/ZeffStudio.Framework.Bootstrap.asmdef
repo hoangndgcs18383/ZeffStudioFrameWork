@@ -3,9 +3,13 @@
   "rootNamespace": "ZeffStudio.Framework.Bootstrap",
   "references": [
     "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Messaging",
+    "ZeffStudio.Framework.Save",
     "ZeffStudio.Framework.Addressables",
     "ZeffStudio.Framework.Pooling",
-    "ZeffStudio.Framework.Audio"
+    "ZeffStudio.Framework.Audio",
+    "ZeffStudio.Framework.SceneFlow",
+    "ZeffStudio.Framework.UI"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

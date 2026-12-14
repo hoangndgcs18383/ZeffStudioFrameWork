@@ -6,9 +6,12 @@
     "Unity.Addressables",
     "Unity.ResourceManager",
     "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Save",
     "ZeffStudio.Framework.Addressables",
     "ZeffStudio.Framework.Pooling",
-    "ZeffStudio.Framework.Audio"
+    "ZeffStudio.Framework.Audio",
+    "ZeffStudio.Framework.SceneFlow",
+    "ZeffStudio.Framework.UI"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

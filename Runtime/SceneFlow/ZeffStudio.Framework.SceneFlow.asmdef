@@ -1,0 +1,20 @@
+{
+  "name": "ZeffStudio.Framework.SceneFlow",
+  "rootNamespace": "ZeffStudio.Framework.SceneFlow",
+  "references": [
+    "Unity.Addressables",
+    "Unity.ResourceManager",
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables",
+    "ZeffStudio.Framework.Pooling"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
