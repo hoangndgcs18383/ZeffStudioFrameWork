@@ -1,26 +1,45 @@
 #if UNITY_EDITOR
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 using ZeffStudio.Framework.Addressables;
 using ZeffStudio.Framework.Audio;
 using ZeffStudio.Framework.Bootstrap;
 using ZeffStudio.Framework.Common;
 using ZeffStudio.Framework.Pooling;
+using ZeffStudio.Framework.SceneFlow;
 
 namespace ZeffStudio.Framework.Editor
 {
     /// <summary>
-    /// Live Play Mode inspection window for Zeff Studio Framework.
+    /// Modern UI Toolkit live Play Mode inspection window for Zeff Studio Framework v0.4.0.
+    /// Monitors Addressables leases, Pool capacities, Audio playback/ducking, SceneFlow,
+    /// UI stacks, Time/Pause leases, Timers, and EventBus subscribers with quick debug actions.
     /// Open via: Window -> Zeff Studio -> Framework Debugger.
     /// </summary>
     public sealed class FrameworkDebuggerWindow : EditorWindow
     {
-        private static readonly string[] TabLabels = { "Addressables", "Pooling", "Audio" };
+        private static readonly string[] TabLabels =
+        {
+            "Addressables",
+            "Pooling",
+            "Audio",
+            "Systems"
+        };
 
-        private int _selectedServiceIndex;
-        private int _selectedTab;
-        private Vector2 _scrollPosition;
+        [SerializeField] private int _selectedServiceIndex;
+        [SerializeField] private int _selectedTab;
+        [SerializeField] private string _searchFilter = string.Empty;
+
+        private FrameworkEditorTheme _theme;
+        private ScrollView _scrollView;
+        private VisualElement _kpiStrip;
+        private VisualElement _contentHost;
+        private Label _instanceLabel;
+        private Label _statusBadge;
+        private readonly List<Button> _tabButtons = new List<Button>();
 
         private readonly List<AddressablesLeaseDebugInfo> _leaseBuffer = new List<AddressablesLeaseDebugInfo>();
         private readonly List<PoolDebugSnapshot> _poolBuffer = new List<PoolDebugSnapshot>();
@@ -29,31 +48,215 @@ namespace ZeffStudio.Framework.Editor
         [MenuItem("Window/Zeff Studio/Framework Debugger")]
         public static void Open()
         {
-            FrameworkDebuggerWindow window = GetWindow<FrameworkDebuggerWindow>("Zeff Framework");
-            window.minSize = new Vector2(520f, 320f);
+            FrameworkDebuggerWindow window = GetWindow<FrameworkDebuggerWindow>(
+                utility: false,
+                title: "Zeff Debugger",
+                focus: true);
+            window.minSize = new Vector2(680f, 440f);
             window.Show();
         }
 
-        private void OnInspectorUpdate()
+        public void CreateGUI()
         {
-            if (Application.isPlaying)
+            _theme = FrameworkEditorTheme.Current();
+            _tabButtons.Clear();
+
+            VisualElement root = rootVisualElement;
+            root.Clear();
+            root.style.flexDirection = FlexDirection.Column;
+            root.style.flexGrow = 1f;
+            root.style.backgroundColor = _theme.CanvasBg;
+
+            root.Add(BuildHeader());
+            root.Add(BuildToolbar());
+
+            _kpiStrip = new VisualElement();
+            _kpiStrip.style.flexDirection = FlexDirection.Row;
+            FrameworkEditorTheme.SetPadding(_kpiStrip, 14f, 14f, 10f, 2f);
+            root.Add(_kpiStrip);
+
+            _scrollView = new ScrollView(ScrollViewMode.Vertical);
+            _scrollView.style.flexGrow = 1f;
+            _scrollView.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            _scrollView.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            FrameworkEditorTheme.SetPadding(_scrollView, 14f, 14f, 8f, 14f);
+
+            _contentHost = new VisualElement();
+            _contentHost.style.flexDirection = FlexDirection.Column;
+            _scrollView.contentContainer.Add(_contentHost);
+            root.Add(_scrollView);
+
+            RefreshView();
+            root.schedule.Execute(() =>
             {
-                Repaint();
+                if (Application.isPlaying)
+                {
+                    RefreshView();
+                }
+            }).Every(250);
+        }
+
+        private VisualElement BuildHeader()
+        {
+            var header = new VisualElement();
+            header.style.flexDirection = FlexDirection.Row;
+            header.style.alignItems = Align.Center;
+            header.style.justifyContent = Justify.SpaceBetween;
+            header.style.backgroundColor = _theme.SurfaceBg;
+            header.style.borderBottomWidth = 1f;
+            header.style.borderBottomColor = _theme.Border;
+            FrameworkEditorTheme.SetPadding(header, 14f, 14f, 10f, 10f);
+
+            var left = new VisualElement();
+            left.style.flexDirection = FlexDirection.Column;
+
+            var titleRow = new VisualElement();
+            titleRow.style.flexDirection = FlexDirection.Row;
+            titleRow.style.alignItems = Align.Center;
+
+            var title = new Label("Zeff Framework Debugger");
+            title.style.fontSize = 15f;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.color = _theme.TextPrimary;
+            title.style.marginRight = 8f;
+            titleRow.Add(title);
+
+            _statusBadge = _theme.CreatePill(
+                AsyncBackendInfo.IsUniTaskEnabled ? "UniTask Active" : "Task Only",
+                AsyncBackendInfo.IsUniTaskEnabled ? _theme.Emerald : _theme.Indigo);
+            titleRow.Add(_statusBadge);
+            left.Add(titleRow);
+
+            _instanceLabel = new Label("v0.4.0  •  Play Mode Live Diagnostics");
+            _instanceLabel.style.fontSize = 11f;
+            _instanceLabel.style.color = _theme.TextMuted;
+            _instanceLabel.style.marginTop = 2f;
+            left.Add(_instanceLabel);
+            header.Add(left);
+
+            var right = new VisualElement();
+            right.style.flexDirection = FlexDirection.Row;
+            right.style.alignItems = Align.Center;
+            right.Add(_theme.CreateActionButton("Refresh", _theme.Sky, RefreshView));
+            right.Add(_theme.CreateActionButton("Validator", _theme.Violet, FrameworkValidatorWindow.Open));
+            right.Add(_theme.CreateActionButton("Guide", _theme.Indigo, FrameworkWelcomeWindow.Open));
+            header.Add(right);
+
+            return header;
+        }
+
+        private VisualElement BuildToolbar()
+        {
+            var bar = new VisualElement();
+            bar.style.flexDirection = FlexDirection.Row;
+            bar.style.alignItems = Align.Center;
+            bar.style.justifyContent = Justify.SpaceBetween;
+            bar.style.backgroundColor = _theme.SurfaceBg;
+            bar.style.borderBottomWidth = 1f;
+            bar.style.borderBottomColor = _theme.Border;
+            FrameworkEditorTheme.SetPadding(bar, 14f, 14f, 7f, 7f);
+
+            var tabs = new VisualElement();
+            tabs.style.flexDirection = FlexDirection.Row;
+            tabs.style.alignItems = Align.Center;
+
+            for (int i = 0; i < TabLabels.Length; i++)
+            {
+                int index = i;
+                var btn = new Button(() =>
+                {
+                    _selectedTab = index;
+                    UpdateTabButtonStyles();
+                    RefreshView();
+                })
+                {
+                    text = TabLabels[i]
+                };
+                btn.style.backgroundImage = StyleKeyword.None;
+                btn.style.fontSize = 11.5f;
+                btn.style.unityFontStyleAndWeight = FontStyle.Bold;
+                FrameworkEditorTheme.SetPadding(btn, 12f, 12f, 5f, 5f);
+                FrameworkEditorTheme.SetRadius(btn, 6f);
+                btn.style.marginRight = 5f;
+                _tabButtons.Add(btn);
+                tabs.Add(btn);
+            }
+
+            UpdateTabButtonStyles();
+            bar.Add(tabs);
+
+            var search = new TextField();
+            search.label = string.Empty;
+            search.value = _searchFilter;
+            search.tooltip = "Lọc theo key, tên pool hoặc tên AudioClip...";
+            search.style.width = 210f;
+            search.RegisterValueChangedCallback(evt =>
+            {
+                _searchFilter = evt.newValue ?? string.Empty;
+                RefreshView();
+            });
+            bar.Add(search);
+
+            return bar;
+        }
+
+        private void UpdateTabButtonStyles()
+        {
+            for (int i = 0; i < _tabButtons.Count; i++)
+            {
+                bool active = i == _selectedTab;
+                Button btn = _tabButtons[i];
+                Color accent = AccentForTab(i);
+                btn.style.backgroundColor = active ? FrameworkEditorTheme.WithAlpha(accent, _theme.IsDark ? 0.22f : 0.14f) : Color.clear;
+                btn.style.color = active ? accent : _theme.TextSecondary;
+                FrameworkEditorTheme.SetBorder(btn, 1f, active ? FrameworkEditorTheme.WithAlpha(accent, 0.45f) : Color.clear);
             }
         }
 
-        private void OnGUI()
+        private Color AccentForTab(int tab)
         {
-            DrawHeader();
+            switch (tab)
+            {
+                case 0: return _theme.Sky;
+                case 1: return _theme.Emerald;
+                case 2: return _theme.Amber;
+                default: return _theme.Violet;
+            }
+        }
+
+        private void RefreshView()
+        {
+            if (_contentHost == null || _kpiStrip == null)
+            {
+                return;
+            }
+
+            _kpiStrip.Clear();
+            _contentHost.Clear();
 
             IReadOnlyList<FrameworkServices> instances = FrameworkDebugRegistry.Instances;
             if (instances.Count == 0)
             {
-                EditorGUILayout.HelpBox(
-                    Application.isPlaying
-                        ? "No active FrameworkServices found. Add a FrameworkBootstrap component to your startup scene or construct FrameworkServices explicitly."
-                        : "Enter Play Mode to inspect live Addressables leases, pools, and audio playback.",
-                    MessageType.Info);
+                _instanceLabel.text = "Chưa có FrameworkServices đang hoạt động";
+                VisualElement empty = _theme.CreateCard();
+                var title = new Label(Application.isPlaying
+                    ? "Không tìm thấy FrameworkServices trong scene"
+                    : "Hãy nhấn Play để theo dõi dữ liệu trực tiếp");
+                title.style.fontSize = 13f;
+                title.style.unityFontStyleAndWeight = FontStyle.Bold;
+                title.style.color = _theme.TextPrimary;
+
+                var desc = new Label(Application.isPlaying
+                    ? "Thêm component FrameworkBootstrap vào scene khởi động hoặc khởi tạo new FrameworkServices(...) trong DI container."
+                    : "Trong chế độ Edit Mode bạn có thể mở Framework Validator để kiểm tra cấu hình AudioMixer, AudioCue và PoolConfig.");
+                desc.style.fontSize = 11.5f;
+                desc.style.color = _theme.TextSecondary;
+                desc.style.whiteSpace = WhiteSpace.Normal;
+                desc.style.marginTop = 4f;
+
+                empty.Add(title);
+                empty.Add(desc);
+                _contentHost.Add(empty);
                 return;
             }
 
@@ -62,136 +265,445 @@ namespace ZeffStudio.Framework.Editor
                 _selectedServiceIndex = 0;
             }
 
-            string[] names = new string[instances.Count];
-            for (int i = 0; i < instances.Count; i++)
+            FrameworkServices services = instances[_selectedServiceIndex];
+            _instanceLabel.text = $"Instance: {services.InstanceName} ({_selectedServiceIndex + 1}/{instances.Count})  •  {AsyncBackendInfo.Summary}";
+
+            // Instance switcher when multiple roots exist
+            if (instances.Count > 1)
             {
-                names[i] = $"{instances[i].InstanceName} (#{i + 1})";
+                var switcherRow = new VisualElement();
+                switcherRow.style.flexDirection = FlexDirection.Row;
+                switcherRow.style.marginBottom = 8f;
+                for (int i = 0; i < instances.Count; i++)
+                {
+                    int idx = i;
+                    bool isCurrent = idx == _selectedServiceIndex;
+                    switcherRow.Add(_theme.CreateActionButton(
+                        $"{instances[i].InstanceName} (#{i + 1})",
+                        _theme.Indigo,
+                        () => { _selectedServiceIndex = idx; RefreshView(); },
+                        filled: isCurrent));
+                }
+
+                _contentHost.Add(switcherRow);
             }
 
-            _selectedServiceIndex = EditorGUILayout.Popup("Framework Instance", _selectedServiceIndex, names);
-            FrameworkServices services = instances[_selectedServiceIndex];
+            // KPI Strip
+            _kpiStrip.Add(_theme.CreateKpiTile("LEASES", services.Addressables.ActiveTotalLeaseCount.ToString(), _theme.Sky));
+            _kpiStrip.Add(_theme.CreateKpiTile("POOLS", services.Pools.PoolCount.ToString(), _theme.Emerald));
+            _kpiStrip.Add(_theme.CreateKpiTile("SFX ACTIVE", services.Audio.Sfx.ActivePlaybackCount.ToString(), _theme.Amber));
+            _kpiStrip.Add(_theme.CreateKpiTile("UI VIEWS", services.UI.ActiveViewCount.ToString(), _theme.Violet));
+            _kpiStrip.Add(_theme.CreateKpiTile("TIMERS", services.Time.Timers.ActiveTimerCount.ToString(), _theme.Indigo, marginRight: 0f));
 
-            EditorGUILayout.Space(4f);
-            _selectedTab = GUILayout.Toolbar(_selectedTab, TabLabels);
-            EditorGUILayout.Space(6f);
-
-            _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition);
             switch (_selectedTab)
             {
                 case 0:
-                    DrawAddressablesTab(services.Addressables);
+                    BuildAddressablesView(services.Addressables);
                     break;
                 case 1:
-                    DrawPoolingTab(services.Pools);
+                    BuildPoolingView(services.Pools);
                     break;
                 case 2:
-                    DrawAudioTab(services.Audio);
+                    BuildAudioView(services.Audio);
+                    break;
+                default:
+                    BuildSystemsView(services);
                     break;
             }
-            EditorGUILayout.EndScrollView();
         }
 
-        private static void DrawHeader()
+        private void BuildAddressablesView(AddressablesAssetLoader loader)
         {
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("Zeff Studio Framework Debugger", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("Async Backend", AsyncBackendInfo.Summary);
-            EditorGUILayout.EndVertical();
-        }
+            var topCard = _theme.CreateCard();
+            var row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            row.style.justifyContent = Justify.SpaceBetween;
 
-        private void DrawAddressablesTab(AddressablesAssetLoader loader)
-        {
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField($"Asset Leases: {loader.ActiveAssetLeaseCount}", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField($"Instance Leases: {loader.ActiveInstanceLeaseCount}", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField($"In-Flight: {loader.InFlightOperationCount}", EditorStyles.boldLabel);
-            EditorGUILayout.EndHorizontal();
+            var summary = new Label(
+                $"Assets: {loader.ActiveAssetLeaseCount}   •   Instances: {loader.ActiveInstanceLeaseCount}   •   In-Flight: {loader.InFlightOperationCount}");
+            summary.style.fontSize = 12f;
+            summary.style.unityFontStyleAndWeight = FontStyle.Bold;
+            summary.style.color = _theme.TextPrimary;
+            row.Add(summary);
 
-            loader.CopyActiveLeasesDebugInfo(_leaseBuffer);
-            if (_leaseBuffer.Count == 0)
+            row.Add(_theme.CreateActionButton("Release All Leases", _theme.Rose, () =>
             {
-                EditorGUILayout.HelpBox("No active Addressables leases.", MessageType.None);
-                return;
+                loader.ReleaseAll();
+                RefreshView();
+            }));
+            topCard.Add(row);
+
+            if (loader.ActiveTotalLeaseCount >= 200)
+            {
+                var warn = new Label("⚠ Số lượng lease đang giữ khá cao (>= 200). Kiểm tra khả năng quên Release() hoặc LeaseBag.Dispose().");
+                warn.style.color = _theme.Amber;
+                warn.style.fontSize = 11f;
+                warn.style.whiteSpace = WhiteSpace.Normal;
+                warn.style.marginTop = 6f;
+                topCard.Add(warn);
             }
 
+            _contentHost.Add(topCard);
+
+            loader.CopyActiveLeasesDebugInfo(_leaseBuffer);
+            int shown = 0;
             for (int i = 0; i < _leaseBuffer.Count; i++)
             {
                 AddressablesLeaseDebugInfo item = _leaseBuffer[i];
-                EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
-                EditorGUILayout.LabelField($"#{item.LeaseId}", GUILayout.Width(45f));
-                EditorGUILayout.LabelField(item.Kind.ToString(), GUILayout.Width(65f));
-                EditorGUILayout.LabelField(item.AssetTypeName, GUILayout.Width(110f));
-                EditorGUILayout.LabelField(item.KeyDescription);
-                EditorGUILayout.LabelField(item.IsValid ? "Valid" : "Destroyed", GUILayout.Width(70f));
-                EditorGUILayout.EndHorizontal();
+                if (!MatchesFilter(item.KeyDescription) && !MatchesFilter(item.AssetTypeName))
+                {
+                    continue;
+                }
+
+                shown++;
+                var card = _theme.CreateCard(marginBottom: 5f);
+                FrameworkEditorTheme.SetPadding(card, 12f, 12f, 8f, 8f);
+                var line = new VisualElement();
+                line.style.flexDirection = FlexDirection.Row;
+                line.style.alignItems = Align.Center;
+
+                var idLabel = new Label($"#{item.LeaseId}");
+                idLabel.style.width = 42f;
+                idLabel.style.fontSize = 11f;
+                idLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
+                idLabel.style.color = _theme.TextMuted;
+                line.Add(idLabel);
+
+                var kindPill = _theme.CreatePill(item.Kind.ToString(), item.Kind == AddressablesLeaseKind.Instance ? _theme.Violet : _theme.Sky);
+                kindPill.style.marginRight = 8f;
+                line.Add(kindPill);
+
+                var keyLabel = new Label($"{item.KeyDescription}  ({item.AssetTypeName})");
+                keyLabel.style.flexGrow = 1f;
+                keyLabel.style.fontSize = 11.5f;
+                keyLabel.style.color = _theme.TextPrimary;
+                keyLabel.style.whiteSpace = WhiteSpace.Normal;
+                line.Add(keyLabel);
+
+                line.Add(_theme.CreatePill(item.IsValid ? "Valid" : "Destroyed", item.IsValid ? _theme.Emerald : _theme.Rose));
+                card.Add(line);
+                _contentHost.Add(card);
+            }
+
+            if (shown == 0)
+            {
+                AddEmptyHint("Không có Addressables lease nào khớp bộ lọc.");
             }
         }
 
-        private void DrawPoolingTab(PoolRegistry registry)
+        private void BuildPoolingView(PoolRegistry registry)
         {
-            EditorGUILayout.LabelField($"Registered Pools: {registry.PoolCount}", EditorStyles.boldLabel);
             registry.CopyDebugSnapshots(_poolBuffer);
-
-            if (_poolBuffer.Count == 0)
-            {
-                EditorGUILayout.HelpBox("No pools registered in PoolRegistry.", MessageType.None);
-                return;
-            }
+            int shown = 0;
 
             for (int i = 0; i < _poolBuffer.Count; i++)
             {
                 PoolDebugSnapshot pool = _poolBuffer[i];
-                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                EditorGUILayout.LabelField($"{pool.PoolName} ({pool.ItemTypeName})", EditorStyles.boldLabel);
-                EditorGUILayout.LabelField(
-                    $"Active: {pool.ActiveCount} | Idle: {pool.IdleCount} | Created: {pool.TotalCreatedCount} | Max: {(pool.MaxSize == 0 ? "Unlimited" : pool.MaxSize.ToString())}");
-                EditorGUILayout.LabelField(
-                    $"Addressables Resource Held: {pool.HoldsAddressablesResource} | Disposed: {pool.IsDisposed}");
-                EditorGUILayout.EndVertical();
+                if (!MatchesFilter(pool.PoolName) && !MatchesFilter(pool.ItemTypeName))
+                {
+                    continue;
+                }
+
+                shown++;
+                var card = _theme.CreateCard();
+
+                var header = new VisualElement();
+                header.style.flexDirection = FlexDirection.Row;
+                header.style.alignItems = Align.Center;
+                header.style.justifyContent = Justify.SpaceBetween;
+
+                var title = new Label($"{pool.PoolName}  ({pool.ItemTypeName})");
+                title.style.fontSize = 12.5f;
+                title.style.unityFontStyleAndWeight = FontStyle.Bold;
+                title.style.color = _theme.TextPrimary;
+                header.Add(title);
+
+                var badges = new VisualElement();
+                badges.style.flexDirection = FlexDirection.Row;
+                if (pool.HoldsAddressablesResource)
+                {
+                    var addrPill = _theme.CreatePill("Addressables Lease", _theme.Sky);
+                    addrPill.style.marginRight = 5f;
+                    badges.Add(addrPill);
+                }
+
+                badges.Add(_theme.CreatePill(pool.IsDisposed ? "Disposed" : "Active", pool.IsDisposed ? _theme.Rose : _theme.Emerald));
+                header.Add(badges);
+                card.Add(header);
+
+                var stats = new Label(
+                    $"Active: {pool.ActiveCount}   •   Idle: {pool.IdleCount}   •   Created: {pool.TotalCreatedCount}   •   Max: {(pool.MaxSize == 0 ? "Unlimited" : pool.MaxSize.ToString())}");
+                stats.style.fontSize = 11f;
+                stats.style.color = _theme.TextSecondary;
+                stats.style.marginTop = 5f;
+                card.Add(stats);
+
+                // Capacity bar
+                int denom = pool.MaxSize > 0 ? pool.MaxSize : Math.Max(1, pool.ActiveCount + pool.IdleCount);
+                float activeRatio = Mathf.Clamp01((float)pool.ActiveCount / denom);
+                float idleRatio = Mathf.Clamp01((float)pool.IdleCount / denom);
+
+                var track = new VisualElement();
+                track.style.flexDirection = FlexDirection.Row;
+                track.style.height = 7f;
+                track.style.marginTop = 7f;
+                track.style.backgroundColor = _theme.SubtleBg;
+                track.style.overflow = Overflow.Hidden;
+                FrameworkEditorTheme.SetRadius(track, 4f);
+
+                var activeFill = new VisualElement();
+                activeFill.style.flexGrow = activeRatio;
+                activeFill.style.backgroundColor = _theme.Amber;
+                track.Add(activeFill);
+
+                var idleFill = new VisualElement();
+                idleFill.style.flexGrow = idleRatio;
+                idleFill.style.backgroundColor = _theme.Emerald;
+                track.Add(idleFill);
+
+                var remFill = new VisualElement();
+                remFill.style.flexGrow = Mathf.Max(0f, 1f - activeRatio - idleRatio);
+                track.Add(remFill);
+
+                card.Add(track);
+                _contentHost.Add(card);
+            }
+
+            if (shown == 0)
+            {
+                AddEmptyHint("Chưa có pool nào được đăng ký (hoặc khớp bộ lọc).");
             }
         }
 
-        private void DrawAudioTab(AudioService audio)
+        private void BuildAudioView(AudioService audio)
         {
             AudioVolumeController vol = audio.Volume;
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("Volume & Mute", EditorStyles.boldLabel);
+            var volCard = _theme.CreateCard();
+            var volHeader = new Label("Volume & Mute");
+            volHeader.style.fontSize = 12.5f;
+            volHeader.style.unityFontStyleAndWeight = FontStyle.Bold;
+            volHeader.style.color = _theme.TextPrimary;
+            volHeader.style.marginBottom = 6f;
+            volCard.Add(volHeader);
 
-            float newMaster = EditorGUILayout.Slider("Master", vol.MasterVolume, 0f, 1f);
-            if (!Mathf.Approximately(newMaster, vol.MasterVolume)) vol.SetMasterVolume(newMaster);
-            vol.SetMasterMuted(EditorGUILayout.Toggle("Mute Master", vol.MasterMuted));
+            volCard.Add(CreateVolumeRow("Master", vol.MasterVolume, vol.MasterMuted, vol.SetMasterVolume, vol.SetMasterMuted));
+            volCard.Add(CreateVolumeRow("Music", vol.MusicVolume, vol.MusicMuted, vol.SetMusicVolume, vol.SetMusicMuted));
+            volCard.Add(CreateVolumeRow("SFX", vol.SfxVolume, vol.SfxMuted, vol.SetSfxVolume, vol.SetSfxMuted));
+            _contentHost.Add(volCard);
 
-            float newMusic = EditorGUILayout.Slider("Music", vol.MusicVolume, 0f, 1f);
-            if (!Mathf.Approximately(newMusic, vol.MusicVolume)) vol.SetMusicVolume(newMusic);
-            vol.SetMusicMuted(EditorGUILayout.Toggle("Mute Music", vol.MusicMuted));
+            var musicCard = _theme.CreateCard();
+            var musicRow = new VisualElement();
+            musicRow.style.flexDirection = FlexDirection.Row;
+            musicRow.style.alignItems = Align.Center;
+            musicRow.style.justifyContent = Justify.SpaceBetween;
+            var musicInfo = new Label(
+                $"Music: {(string.IsNullOrEmpty(audio.Music.CurrentClipName) ? "<None>" : audio.Music.CurrentClipName)}   •   Playing: {audio.Music.IsPlaying}   •   Duck: {audio.Music.CurrentDuckMultiplier:0.00}x   •   Leases: {audio.Music.ActiveClipLeaseCount}");
+            musicInfo.style.fontSize = 11.5f;
+            musicInfo.style.color = _theme.TextPrimary;
+            musicInfo.style.whiteSpace = WhiteSpace.Normal;
+            musicInfo.style.flexShrink = 1f;
+            musicRow.Add(musicInfo);
+            musicRow.Add(_theme.CreateActionButton("Stop Music", _theme.Rose, () =>
+            {
+                audio.Music.Stop(0.25f);
+                RefreshView();
+            }));
+            musicCard.Add(musicRow);
+            _contentHost.Add(musicCard);
 
-            float newSfx = EditorGUILayout.Slider("SFX", vol.SfxVolume, 0f, 1f);
-            if (!Mathf.Approximately(newSfx, vol.SfxVolume)) vol.SetSfxVolume(newSfx);
-            vol.SetSfxMuted(EditorGUILayout.Toggle("Mute SFX", vol.SfxMuted));
-            EditorGUILayout.EndVertical();
-
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("Music Player", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField($"Current Track: {(string.IsNullOrEmpty(audio.Music.CurrentClipName) ? "<None>" : audio.Music.CurrentClipName)}");
-            EditorGUILayout.LabelField($"Playing: {audio.Music.IsPlaying} | Paused: {audio.Music.IsPaused} | Crossfading: {audio.Music.IsCrossfading}");
-            EditorGUILayout.LabelField($"Held Music Clip Leases: {audio.Music.ActiveClipLeaseCount}");
-            EditorGUILayout.EndVertical();
-
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("SFX Player", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField(
-                $"Active Playbacks: {audio.Sfx.ActivePlaybackCount} | Active Clip Leases: {audio.Sfx.ActiveClipLeaseCount}");
-            EditorGUILayout.LabelField(
-                $"Source Pool Active: {audio.Sfx.PooledActiveSourceCount} | Idle: {audio.Sfx.PooledIdleSourceCount}");
+            var sfxCard = _theme.CreateCard();
+            var sfxHeader = new VisualElement();
+            sfxHeader.style.flexDirection = FlexDirection.Row;
+            sfxHeader.style.alignItems = Align.Center;
+            sfxHeader.style.justifyContent = Justify.SpaceBetween;
+            var sfxTitle = new Label(
+                $"SFX Playbacks: {audio.Sfx.ActivePlaybackCount}   •   Clip Leases: {audio.Sfx.ActiveClipLeaseCount}   •   Sources: {audio.Sfx.PooledActiveSourceCount} active / {audio.Sfx.PooledIdleSourceCount} idle");
+            sfxTitle.style.fontSize = 11.5f;
+            sfxTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            sfxTitle.style.color = _theme.TextPrimary;
+            sfxTitle.style.whiteSpace = WhiteSpace.Normal;
+            sfxTitle.style.flexShrink = 1f;
+            sfxHeader.Add(sfxTitle);
+            sfxHeader.Add(_theme.CreateActionButton("Stop All SFX", _theme.Rose, () =>
+            {
+                audio.Sfx.StopAll();
+                RefreshView();
+            }));
+            sfxCard.Add(sfxHeader);
 
             audio.Sfx.CopyActiveDebugInfo(_sfxBuffer);
             for (int i = 0; i < _sfxBuffer.Count; i++)
             {
                 ActiveSfxDebugInfo pb = _sfxBuffer[i];
-                EditorGUILayout.LabelField(
-                    $"  #{pb.PlaybackId} '{pb.ClipName}' | Loop: {pb.IsLooping} | Paused: {pb.IsPaused} | AddressablesLease: {pb.OwnsAddressablesLease}");
+                if (!MatchesFilter(pb.ClipName))
+                {
+                    continue;
+                }
+
+                var pbLabel = new Label($"• #{pb.PlaybackId}  '{pb.ClipName}'  |  Loop: {pb.IsLooping}  |  Paused: {pb.IsPaused}  |  Lease: {pb.OwnsAddressablesLease}");
+                pbLabel.style.fontSize = 11f;
+                pbLabel.style.color = _theme.TextSecondary;
+                pbLabel.style.marginTop = 4f;
+                sfxCard.Add(pbLabel);
             }
-            EditorGUILayout.EndVertical();
+
+            _contentHost.Add(sfxCard);
+        }
+
+        private void BuildSystemsView(FrameworkServices services)
+        {
+            // SceneFlow
+            var sceneCard = _theme.CreateCard();
+            var sceneTitle = new Label($"SceneFlow   •   Active Leases: {services.SceneFlow.ActiveLeaseCount}   •   Transitioning: {services.SceneFlow.IsTransitioning}");
+            sceneTitle.style.fontSize = 12f;
+            sceneTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            sceneTitle.style.color = _theme.TextPrimary;
+            sceneCard.Add(sceneTitle);
+
+            for (int i = 0; i < services.SceneFlow.ActiveLeases.Count; i++)
+            {
+                SceneLease lease = services.SceneFlow.ActiveLeases[i];
+                var item = new Label($"• #{lease.LeaseId}  '{lease.KeyDescription}'  ({lease.Backend}, {lease.LoadMode})");
+                item.style.fontSize = 11f;
+                item.style.color = _theme.TextSecondary;
+                item.style.marginTop = 4f;
+                sceneCard.Add(item);
+            }
+
+            _contentHost.Add(sceneCard);
+
+            // UI Manager
+            var uiCard = _theme.CreateCard();
+            var uiRow = new VisualElement();
+            uiRow.style.flexDirection = FlexDirection.Row;
+            uiRow.style.alignItems = Align.Center;
+            uiRow.style.justifyContent = Justify.SpaceBetween;
+            var uiTitle = new Label($"UI Manager   •   Active: {services.UI.ActiveViewCount}   •   Pooled Cache: {services.UI.CachedViewCount}   •   InputLocked: {services.UI.IsInputLocked}");
+            uiTitle.style.fontSize = 12f;
+            uiTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            uiTitle.style.color = _theme.TextPrimary;
+            uiTitle.style.whiteSpace = WhiteSpace.Normal;
+            uiTitle.style.flexShrink = 1f;
+            uiRow.Add(uiTitle);
+            uiRow.Add(_theme.CreateActionButton("Clear UI Cache", _theme.Amber, () =>
+            {
+                services.UI.ClearCachedViews();
+                RefreshView();
+            }));
+            uiCard.Add(uiRow);
+            _contentHost.Add(uiCard);
+
+            // Time & Timers
+            var timeCard = _theme.CreateCard();
+            var timeRow = new VisualElement();
+            timeRow.style.flexDirection = FlexDirection.Row;
+            timeRow.style.alignItems = Align.Center;
+            timeRow.style.justifyContent = Justify.SpaceBetween;
+            var timeTitle = new Label(
+                $"Time   •   Scale: {services.Time.Scale.EffectiveTimeScale:0.00}x   •   Paused: {services.Time.Scale.IsPaused} ({services.Time.Scale.ActivePauseCount} lease)   •   Timers: {services.Time.Timers.ActiveTimerCount}");
+            timeTitle.style.fontSize = 12f;
+            timeTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            timeTitle.style.color = _theme.TextPrimary;
+            timeTitle.style.whiteSpace = WhiteSpace.Normal;
+            timeTitle.style.flexShrink = 1f;
+            timeRow.Add(timeTitle);
+
+            var timeBtns = new VisualElement();
+            timeBtns.style.flexDirection = FlexDirection.Row;
+            timeBtns.Add(_theme.CreateActionButton("Reset Time", _theme.Sky, () =>
+            {
+                services.Time.Scale.Reset();
+                RefreshView();
+            }));
+            timeBtns.Add(_theme.CreateActionButton("Cancel Timers", _theme.Rose, () =>
+            {
+                services.Time.Timers.CancelAll();
+                RefreshView();
+            }));
+            timeRow.Add(timeBtns);
+            timeCard.Add(timeRow);
+            _contentHost.Add(timeCard);
+
+            // Messaging
+            var msgCard = _theme.CreateCard();
+            var msgRow = new VisualElement();
+            msgRow.style.flexDirection = FlexDirection.Row;
+            msgRow.style.alignItems = Align.Center;
+            msgRow.style.justifyContent = Justify.SpaceBetween;
+            var msgTitle = new Label($"EventBus   •   Total Subscribers: {services.Events.TotalSubscriberCount}");
+            msgTitle.style.fontSize = 12f;
+            msgTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            msgTitle.style.color = _theme.TextPrimary;
+            msgRow.Add(msgTitle);
+            msgRow.Add(_theme.CreateActionButton("Clear Events", _theme.Rose, () =>
+            {
+                services.Events.ClearAll();
+                RefreshView();
+            }));
+            msgCard.Add(msgRow);
+            _contentHost.Add(msgCard);
+        }
+
+        private VisualElement CreateVolumeRow(
+            string label,
+            float value,
+            bool muted,
+            Action<float> onValue,
+            Action<bool> onMute)
+        {
+            var row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            row.style.marginBottom = 5f;
+
+            var nameLabel = new Label(label);
+            nameLabel.style.width = 56f;
+            nameLabel.style.fontSize = 11.5f;
+            nameLabel.style.color = _theme.TextSecondary;
+            row.Add(nameLabel);
+
+            var slider = new Slider(0f, 1f);
+            slider.SetValueWithoutNotify(value);
+            slider.style.flexGrow = 1f;
+            slider.style.marginRight = 10f;
+            slider.RegisterValueChangedCallback(evt => onValue(evt.newValue));
+            row.Add(slider);
+
+            var pct = new Label($"{Mathf.RoundToInt(value * 100f)}%");
+            pct.style.width = 40f;
+            pct.style.fontSize = 11f;
+            pct.style.color = _theme.TextMuted;
+            row.Add(pct);
+
+            var toggle = new Toggle();
+            toggle.text = "Mute";
+            toggle.SetValueWithoutNotify(muted);
+            toggle.RegisterValueChangedCallback(evt => onMute(evt.newValue));
+            row.Add(toggle);
+
+            return row;
+        }
+
+        private void AddEmptyHint(string message)
+        {
+            var card = _theme.CreateCard();
+            var label = new Label(message);
+            label.style.fontSize = 11.5f;
+            label.style.color = _theme.TextMuted;
+            card.Add(label);
+            _contentHost.Add(card);
+        }
+
+        private bool MatchesFilter(string value)
+        {
+            if (string.IsNullOrWhiteSpace(_searchFilter))
+            {
+                return true;
+            }
+
+            return !string.IsNullOrEmpty(value)
+                && value.IndexOf(_searchFilter, StringComparison.OrdinalIgnoreCase) >= 0;
         }
     }
 }

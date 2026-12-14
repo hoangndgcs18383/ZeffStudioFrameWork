@@ -47,10 +47,13 @@ namespace ZeffStudio.Framework.Editor
         private static readonly NavItemDefinition[] NavItems =
         {
             new NavItemDefinition("01", "Bắt đầu nhanh", "Bootstrap & 4 bước cài"),
-            new NavItemDefinition("02", "Addressables", "Asset & Instance Lease"),
-            new NavItemDefinition("03", "Pooling", "Reset & đóng Pool an toàn"),
-            new NavItemDefinition("04", "Audio", "BGM Crossfade & SFX Pool"),
-            new NavItemDefinition("05", "Task / UniTask", "Cờ biên dịch ZEFF_UNITASK")
+            new NavItemDefinition("02", "Addressables", "Lease, Label & Download"),
+            new NavItemDefinition("03", "Pooling", "Reset, Spread & VFX"),
+            new NavItemDefinition("04", "Audio", "Crossfade, Duck & Limit"),
+            new NavItemDefinition("05", "Messaging & Save", "EventBus & Atomic Save"),
+            new NavItemDefinition("06", "SceneFlow & UI", "Transition & Layer Stack"),
+            new NavItemDefinition("07", "Time & State", "Pause Lease, Timer & FSM"),
+            new NavItemDefinition("08", "Task / UniTask", "Cờ biên dịch ZEFF_UNITASK")
         };
 
         private static readonly HashSet<string> CSharpKeywords = new HashSet<string>(StringComparer.Ordinal)
@@ -63,10 +66,14 @@ namespace ZeffStudio.Framework.Editor
         private static readonly HashSet<string> FrameworkTypeNames = new HashSet<string>(StringComparer.Ordinal)
         {
             "FrameworkServices", "FrameworkBootstrap", "LeaseBag", "SceneCancellationScope",
-            "AssetLease", "InstanceLease", "AssetReferenceT", "Sprite", "AudioClip", "GameObject",
-            "AddressablesPrefabPool", "PooledProjectileExample", "PoolOptions", "IPoolable",
+            "AssetLease", "AssetGroupLease", "InstanceLease", "AssetReferenceT", "Sprite", "AudioClip", "GameObject",
+            "AddressablesPrefabPool", "PooledProjectileExample", "PooledVfxAutoReturn", "PoolOptions", "IPoolable",
             "AudioService", "MusicPlayer", "SfxPlayer", "AudioVolumeController", "AudioConfig",
             "AudioCue", "AudioPlaybackHandle", "AudioSource", "AudioListener", "PooledAudioSource",
+            "EventBus", "EventSubscription", "SaveService", "SaveLoadResult", "AudioSettingsSaveAdapter",
+            "SceneFlowService", "SceneLease", "SceneLoadRequest", "LoadSceneMode",
+            "UIManager", "UIViewHandle", "UIViewBase", "UILayer", "UIViewLifetime",
+            "TimeService", "PauseLease", "TimerHandle", "AsyncStateMachine", "StateTransitionPolicy",
             "CancellationToken", "Task", "UniTask", "AsyncBackendInfo"
         };
 
@@ -226,7 +233,7 @@ namespace ZeffStudio.Framework.Editor
             brandTitle.style.fontSize = 14f;
             brandTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
             brandTitle.style.color = _theme.TextPrimary;
-            var brandSub = new Label("Framework  •  v0.1.0");
+            var brandSub = new Label("Framework  •  v0.4.0");
             brandSub.style.fontSize = 10.5f;
             brandSub.style.color = _theme.TextMuted;
             brandSub.style.marginTop = 1f;
@@ -241,22 +248,25 @@ namespace ZeffStudio.Framework.Editor
             navHeading.style.fontSize = 10f;
             navHeading.style.unityFontStyleAndWeight = FontStyle.Bold;
             navHeading.style.color = _theme.TextMuted;
-            SetPadding(navHeading, 14f, 14f, 14f, 6f);
+            SetPadding(navHeading, 14f, 14f, 12f, 4f);
             sidebar.Add(navHeading);
 
-            // Navigation items
+            // Scrollable navigation items (fits 8 modules cleanly at minimum height)
+            var navScroll = new ScrollView(ScrollViewMode.Vertical);
+            navScroll.style.flexGrow = 1f;
+            navScroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            navScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+
             for (int i = 0; i < NavItems.Length; i++)
             {
                 int index = i;
                 Color accent = _theme.AccentForTab(index);
                 NavButtonView navView = CreateNavButton(NavItems[index], accent, () => SelectTab(index, resetScroll: true));
                 _navButtons.Add(navView);
-                sidebar.Add(navView.Button);
+                navScroll.contentContainer.Add(navView.Button);
             }
 
-            var spacer = new VisualElement();
-            spacer.style.flexGrow = 1f;
-            sidebar.Add(spacer);
+            sidebar.Add(navScroll);
 
             // Sidebar bottom tools & status
             var utilSection = new VisualElement();
@@ -299,6 +309,14 @@ namespace ZeffStudio.Framework.Editor
             debuggerBtn.style.marginBottom = 6f;
             utilSection.Add(debuggerBtn);
 
+            Button validatorBtn = CreateSecondaryButton("Mở Project Validator", () =>
+            {
+                FrameworkValidatorWindow.Open();
+                ShowToast("Đã mở cửa sổ Framework Validator.", _theme.Violet);
+            });
+            validatorBtn.style.marginBottom = 6f;
+            utilSection.Add(validatorBtn);
+
             Button handoffBtn = CreateSecondaryButton("Mở tài liệu Handoff", OpenHandoffDocument);
             utilSection.Add(handoffBtn);
 
@@ -315,7 +333,7 @@ namespace ZeffStudio.Framework.Editor
             btn.style.alignItems = Align.Center;
             btn.style.unityTextAlign = TextAnchor.MiddleLeft;
             SetMargin(btn, 10f, 10f, 2f, 2f);
-            SetPadding(btn, 9f, 10f, 8f, 8f);
+            SetPadding(btn, 9f, 10f, 7f, 7f);
             SetRadius(btn, 8f);
             SetBorder(btn, 1f, Color.clear);
             btn.style.borderLeftWidth = 3f;
@@ -341,10 +359,10 @@ namespace ZeffStudio.Framework.Editor
             textCol.style.flexShrink = 1f;
 
             var titleLabel = new Label(def.Title);
-            titleLabel.style.fontSize = 12.5f;
+            titleLabel.style.fontSize = 12f;
 
             var subLabel = new Label(def.Subtitle);
-            subLabel.style.fontSize = 10.5f;
+            subLabel.style.fontSize = 10f;
             subLabel.style.color = _theme.TextMuted;
             subLabel.style.marginTop = 1f;
 
@@ -399,6 +417,15 @@ namespace ZeffStudio.Framework.Editor
                     BuildAudioContent(_contentHost);
                     break;
                 case 4:
+                    BuildMessagingSaveContent(_contentHost);
+                    break;
+                case 5:
+                    BuildSceneFlowUIContent(_contentHost);
+                    break;
+                case 6:
+                    BuildTimeStateContent(_contentHost);
+                    break;
+                case 7:
                     BuildAsyncFlagContent(_contentHost);
                     break;
             }
@@ -830,6 +857,106 @@ sfx.Stop();";
                 "#endif";
 
             parent.Add(CreateCodeBlock("C#  •  Chuyển đổi linh hoạt giữa UniTask và Task", code));
+        }
+
+        private void BuildMessagingSaveContent(VisualElement parent)
+        {
+            Color accent = _theme.AccentForTab(4);
+            parent.Add(CreateHeroBanner(
+                "ĐỢT 1  •  MESSAGING & SAVE",
+                "EventBus theo instance & Save nguyên tử có phiên bản",
+                "Truyền sự kiện struct ít GC không dùng static event, và lưu JSON an toàn (.tmp -> replace + .bak) kèm nâng cấp schema.",
+                accent,
+                out _));
+
+            parent.Add(CreateTwoColumnRow(
+                CreateInfoColumnCard(
+                    "EventBus (Runtime/Messaging)",
+                    accent,
+                    "<b>Subscribe&lt;T&gt;(handler, priority)</b> trả về <b>EventSubscription</b> (IDisposable) để đưa thẳng vào <b>LeaseBag</b>.",
+                    "An toàn khi thêm/hủy listener ngay trong lúc <b>Publish</b>; cách ly ngoại lệ giữa các subscriber."),
+                CreateInfoColumnCard(
+                    "SaveService (Runtime/Save)",
+                    accent,
+                    "<b>AtomicFileSaveStorage</b> ghi <b>.tmp -> flush -> replace</b> và giữ bản dự phòng <b>.bak</b> khi mất điện.",
+                    "Bọc phiên bản bằng <b>SaveEnvelope</b>; hỗ trợ <b>ISaveMigration</b> và <b>AudioSettingsSaveAdapter</b>.")));
+
+            const string code =
+                "_leases.Add(services.Events.Subscribe<DamageEvent>(e => UpdateHp(e.Amount), priority: 10));\n" +
+                "services.Events.Publish(new DamageEvent(25));\n\n" +
+                "services.Save.RegisterMigration(\"profile\", new ProfileV1ToV2Migration());\n" +
+                "SaveLoadResult<Profile> res = await services.Save.LoadAsync<Profile>(\"profile\", 2, persistIfMigrated: true);\n" +
+                "_leases.Add(AudioSettingsSaveAdapter.AttachAutoSave(services.Save, services.Audio.Volume));";
+
+            parent.Add(CreateCodeBlock("C#  •  EventBus, SaveService & AudioSettingsSaveAdapter", code));
+        }
+
+        private void BuildSceneFlowUIContent(VisualElement parent)
+        {
+            Color accent = _theme.AccentForTab(5);
+            parent.Add(CreateHeroBanner(
+                "ĐỢT 1  •  SCENEFLOW & UI",
+                "Chuyển scene an toàn & Quản lý UI theo tầng",
+                "Dọn PoolRegistry trước khi unload scene, hỗ trợ cả SceneManager lẫn Addressables và khóa input trong transition UI.",
+                accent,
+                out _));
+
+            parent.Add(CreateTwoColumnRow(
+                CreateInfoColumnCard(
+                    "SceneFlowService",
+                    accent,
+                    "Hỗ trợ <b>FromBuildSettings</b> và <b>FromAddressables</b> (trả về <b>SceneLease</b>).",
+                    "Tự unload scene Additive nếu bị hủy giữa chừng và báo tiến độ qua <b>IProgress&lt;float&gt;</b>."),
+                CreateInfoColumnCard(
+                    "UIManager & UIViewBase",
+                    accent,
+                    "5 tầng: <b>Hud, Screen, Popup, Overlay, Loading</b> kèm <b>OnFocus / OnBlur / TryHandleBack</b>.",
+                    "Hỗ trợ <b>DestroyOnClose</b> và <b>Pooled</b>; giải phóng mọi <b>InstanceLease</b> trước Addressables.")));
+
+            const string code =
+                "SceneLease level = await services.SceneFlow.LoadSceneAsync(\n" +
+                "    SceneLoadRequest.FromAddressables(\"scene/gameplay\", LoadSceneMode.Single),\n" +
+                "    progress: new Progress<float>(p => loadingBar.value = p), cancellationToken: ct);\n\n" +
+                "UIViewHandle popup = await services.UI.ShowAsync(\n" +
+                "    \"ui/confirm_popup\", UILayer.Popup, lifetime: UIViewLifetime.Pooled, cancellationToken: ct);\n" +
+                "await popup.CloseAsync();";
+
+            parent.Add(CreateCodeBlock("C#  •  SceneFlowService & UIManager", code));
+        }
+
+        private void BuildTimeStateContent(VisualElement parent)
+        {
+            Color accent = _theme.AccentForTab(6);
+            parent.Add(CreateHeroBanner(
+                "ĐỢT 2  •  TIME & STATEMACHINE",
+                "Pause theo Lease, Timer & AsyncStateMachine",
+                "Không bao giờ đè Time.timeScale lẫn nhau, tách timer scaled/unscaled và chống chuyển state chồng chéo.",
+                accent,
+                out _));
+
+            parent.Add(CreateTwoColumnRow(
+                CreateInfoColumnCard(
+                    "TimeService (ZeffStudio.Framework.Timing)",
+                    accent,
+                    "Nhiều hệ thống giữ <b>PauseLease</b> -> chỉ resume khi TẤT CẢ đều dispose.",
+                    "<b>TimeScaleOverrideLease</b> theo priority; <b>TimerService</b> hỗ trợ repeating &amp; unscaled."),
+                CreateInfoColumnCard(
+                    "AsyncStateMachine<TContext>",
+                    accent,
+                    "<b>EnterAsync / Tick / ExitAsync</b> kèm <b>ActiveStateToken</b> tự hủy khi rời state.",
+                    "Chính sách <b>RejectIfTransitioning</b> hoặc <b>CancelAndReplace</b>.")));
+
+            const string code =
+                "using (services.Time.Scale.AcquirePauseLease(\"PausePopup\"))\n" +
+                "using (services.Audio.Music.AcquireDuckLease(duckScale: 0.3f, fadeSeconds: 0.2f))\n" +
+                "{\n" +
+                "    // timeScale = 0 & BGM tự giảm xuống 0.3 trong lúc mở popup.\n" +
+                "}\n" +
+                "TimerHandle cd = services.Time.Timers.Schedule(2f, OnReady, useUnscaledTime: false);\n\n" +
+                "var fsm = new AsyncStateMachine<GameContext>(ctx);\n" +
+                "await fsm.ChangeStateAsync(new GameplayState(), StateTransitionPolicy.CancelAndReplace, ct);";
+
+            parent.Add(CreateCodeBlock("C#  •  PauseLease, MusicDuckLease, Timer & AsyncStateMachine", code));
         }
 
         // ------------------------------------------------------------------
@@ -1680,7 +1807,10 @@ sfx.Stop();";
                     case 1: return Sky;
                     case 2: return Emerald;
                     case 3: return Amber;
-                    case 4: return Violet;
+                    case 4: return Rgb(236, 72, 153);
+                    case 5: return Rgb(20, 184, 166);
+                    case 6: return Rgb(249, 115, 22);
+                    case 7: return Violet;
                     default: return Indigo;
                 }
             }

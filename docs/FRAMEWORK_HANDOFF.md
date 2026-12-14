@@ -16,7 +16,7 @@
 - **UI**: `UIManager` & `UIViewBase` quản lý view theo tầng (`Hud`, `Screen`, `Popup`, `Overlay`, `Loading`), giữ `InstanceLease` của cả view đang mở lẫn view `Pooled`, xử lý vòng đời `OnViewCreated` / `OnShowAsync` / `OnFocus` / `OnBlur` / `OnHideAsync`, khóa input khi đang chạy transition và xử lý nút Back (`Overlay -> Popup -> Screen`).
 - **Bootstrap**: Composition root tường minh (`FrameworkServices`, `FrameworkBootstrap`), không dùng Singleton global.
 - **UniTask Integration**: Hỗ trợ song song cả **C# `Task`** và **`UniTask`**, tách biệt bằng cờ biên dịch `ZEFF_UNITASK` (và cờ tắt chủ động `ZEFF_DISABLE_UNITASK`).
-- **Editor Tools**: Cửa sổ hướng dẫn tự mở khi mở project `Window -> Zeff Studio -> Getting Started Guide` (có nút `Không hiện lại nữa` lưu theo project), cửa sổ debug Play Mode `Window -> Zeff Studio -> Framework Debugger`, custom Inspector `AudioCueEditor`, menu bật/tắt cờ `Tools -> Zeff Studio -> Async Flag`.
+- **Editor Tools**: Bộ 3 cửa sổ **UI Toolkit** đồng bộ Dark/Light skin (`FrameworkEditorTheme`): cửa sổ hướng dẫn 8 tab tự mở khi mở project `Window -> Zeff Studio -> Getting Started Guide` (có nút `Không hiện lại nữa` lưu theo project), cửa sổ debug Play Mode `Window -> Zeff Studio -> Framework Debugger` (KPI, tìm kiếm, thanh dung lượng pool, tab Systems, nút dừng/dọn nhanh), và **`Window -> Zeff Studio -> Framework Validator`** (quét `AudioConfig`, `AudioCue`, `PoolConfig`, `FrameworkBootstrap` & async flag). Kèm `AudioCueEditor` và menu `Tools -> Zeff Studio -> Async Flag`.
 
 ### Kết quả khảo sát repo ban đầu
 - Repo `hoangndgcs18383/ZeffStudioFrameWork` ban đầu hoàn toàn trống (chưa có commit, chưa có `ProjectSettings/ProjectVersion.txt`, `Packages/manifest.json`, `.asmdef`, script cũ hay `AGENTS.md`).
@@ -40,7 +40,7 @@
 | **UI** | Hoàn tất (đã test bằng `dotnet`) | `UIManager`, `UIViewBase`, `UIViewHandle`, `IUIView`, `UILayer`, `UIViewLifetime` | `Runtime/UI/UIContracts.cs`<br>`Runtime/UI/UIViewBase.cs`<br>`Runtime/UI/UIManager.cs` | `FrameworkServices` khởi tạo **thứ 8** (sau Addressables) | `FrameworkServices.Dispose()` dọn **đầu tiên** (thứ tự 1) để release toàn bộ `InstanceLease` trước Addressables |
 | **Bootstrap** | Hoàn tất (đã test bằng `dotnet`) | `FrameworkServices`, `FrameworkBootstrap`, `AudioSettingsSaveAdapter` | `Runtime/Bootstrap/FrameworkServices.cs`<br>`Runtime/Bootstrap/FrameworkBootstrap.cs`<br>`Runtime/Bootstrap/AudioSettingsSaveAdapter.cs` | `FrameworkBootstrap.Awake()` (hoặc khởi tạo trực tiếp `new FrameworkServices(...)` trong DI container) | `FrameworkBootstrap.OnDestroy()` -> detach auto-save -> `FrameworkServices.Dispose()` |
 | **UniTask** | Hoàn tất (đã test bằng `dotnet` cả bật/tắt flag) | `AddressablesUniTaskExtensions`, `PoolUniTaskExtensions`, `AudioUniTaskExtensions`, `SaveUniTaskExtensions`, `SceneFlowUniTaskExtensions`, `UIUniTaskExtensions`, `StateMachineUniTaskExtensions` | `Runtime/UniTask/AddressablesUniTaskExtensions.cs`<br>`Runtime/UniTask/PoolUniTaskExtensions.cs`<br>`Runtime/UniTask/AudioUniTaskExtensions.cs`<br>`Runtime/UniTask/SaveUniTaskExtensions.cs`<br>`Runtime/UniTask/SceneFlowUniTaskExtensions.cs`<br>`Runtime/UniTask/UIUniTaskExtensions.cs`<br>`Runtime/UniTask/StateMachineUniTaskExtensions.cs` | Extension methods tĩnh, chỉ biên dịch khi `ZEFF_UNITASK && !ZEFF_DISABLE_UNITASK` | Dùng chung vòng đời với service gốc |
-| **Editor** | Hoàn tất (đã kiểm tra biên dịch với `UNITY_EDITOR`, chờ kiểm tra UI trong Unity Editor) | `FrameworkWelcomeWindow`, `FrameworkDebuggerWindow`, `AudioCueEditor`, `AsyncFlagMenuItems` | `Editor/FrameworkWelcomeWindow.cs`<br>`Editor/FrameworkDebuggerWindow.cs`<br>`Editor/AudioCueEditor.cs`<br>`Editor/AsyncFlagMenuItems.cs` | Tự mở 1 lần/phiên khi mở project (UI Toolkit 2 cột, Dark/Light skin, có nút `Không hiện lại nữa`), hoặc mở lại qua `Window -> Zeff Studio -> Getting Started Guide` / `Framework Debugger` | Tự dọn khi đóng cửa sổ Editor |
+| **Editor** | Hoàn tất (đã kiểm tra biên dịch với `UNITY_EDITOR`, chờ kiểm tra UI trong Unity Editor) | `FrameworkWelcomeWindow`, `FrameworkDebuggerWindow`, `FrameworkValidatorWindow`, `AudioCueEditor`, `AsyncFlagMenuItems` | `Editor/FrameworkEditorTheme.cs`<br>`Editor/FrameworkWelcomeWindow.cs`<br>`Editor/FrameworkDebuggerWindow.cs`<br>`Editor/FrameworkValidatorWindow.cs`<br>`Editor/AudioCueEditor.cs`<br>`Editor/AsyncFlagMenuItems.cs` | Bộ 3 UI Toolkit đồng bộ Dark/Light skin (`Window -> Zeff Studio -> Getting Started Guide` / `Framework Debugger` / `Framework Validator`); Welcome tự mở 1 lần/phiên khi mở project | Tự dọn khi đóng cửa sổ Editor |
 
 ---
 
@@ -218,7 +218,7 @@ await fsm.ChangeStateAsync(new GameplayState(), StateTransitionPolicy.CancelAndR
 
 ### 6.1. Đã kiểm tra trong môi trường hiện tại (Linux VM không có Unity Editor)
 - **Kiểm tra JSON (`json.load`)**: 16/16 file (`package.json` và 15 file `.asmdef`) hợp lệ 100%.
-- **Kiểm tra `.meta` UPM**: `106` file `.meta` hợp lệ với `106` GUID 32-hex duy nhất (`0` thiếu, `0` thừa, `0` sai định dạng, `0` trùng).
+- **Kiểm tra `.meta` UPM**: `108` file `.meta` hợp lệ với `108` GUID 32-hex duy nhất (`0` thiếu, `0` thừa, `0` sai định dạng, `0` trùng).
 - **Biên dịch C# 9.0 nghiêm ngặt (`TreatWarningsAsErrors=true`, `.NET SDK 8`) + chạy bộ unit test (dùng Unity/Addressables/UniTask stubs)** trên cả 3 cấu hình cờ:
   1. **Mode A (`Task only`, không `ZEFF_UNITASK`, không `UNITY_EDITOR`)**: Biên dịch sạch 0 warning/0 error — **31/31 test PASS**.
   2. **Mode B (`ZEFF_UNITASK;UNITY_EDITOR`)**: Biên dịch sạch 0 warning/0 error (gồm toàn bộ `Runtime/`, `Runtime/UniTask/`, `Editor/`, `Samples~/`, `Tests/`) — **34/34 test PASS** (bao gồm `UniTaskIntegrationTests`, `UniTaskBatch1Tests`, `UniTaskBatch2Tests`).
@@ -237,27 +237,29 @@ await fsm.ChangeStateAsync(new GameplayState(), StateTransitionPolicy.CancelAndR
 
 - **Đã kiểm tra biên dịch thực tế trên Unity Editor trước Đợt 1 (phản hồi người dùng)**:
   - Toàn bộ `Runtime/`, `Editor/`, `Samples~/` trước Đợt 1 biên dịch sạch (0 lỗi); đã sửa 12 vị trí `CS1729` trong `Tests/Runtime/` sang `TestAssetFactory.CreateAudioClip(...)`.
-  - Đã tạo đủ `.meta` (`fileFormatVersion: 2`, GUID 32-hex duy nhất) cho toàn bộ file/thư mục ngoài dotfile và `Samples~/` (cập nhật lên 106 file sau Đợt 2).
-  - Đã nâng cấp `FrameworkWelcomeWindow` sang **UI Toolkit (`UnityEngine.UIElements`)** hỗ trợ cả Dark/Light skin.
+  - Đã tạo đủ `.meta` (`fileFormatVersion: 2`, GUID 32-hex duy nhất) cho toàn bộ file/thư mục ngoài dotfile và `Samples~/` (cập nhật lên 108 file sau Đợt 3).
+  - Đã hoàn thiện bộ 3 cửa sổ **UI Toolkit (`UnityEngine.UIElements`)** hỗ trợ Dark/Light skin (`FrameworkWelcomeWindow` 8 tab, `FrameworkDebuggerWindow` live + KPI + filter + Systems tab, `FrameworkValidatorWindow` quét cấu hình).
 
 ### 6.2. Cách kiểm tra thực tế trong Unity Editor (phần CHƯA kiểm tra vì môi trường không có Unity Editor)
-1. Cài/cập nhật package `com.zeffstudio.framework` (`v0.3.0`) trong Unity 2022.3 LTS hoặc Unity 6 qua **Package Manager**.
+1. Cài/cập nhật package `com.zeffstudio.framework` (`v0.4.0`) trong Unity 2022.3 LTS hoặc Unity 6 qua **Package Manager**.
 2. Cài `com.unity.addressables` (1.21+ hoặc 2.x) và mở **Window -> General -> Test Runner -> PlayMode**, chạy toàn bộ tests trong `ZeffStudio.Framework.Tests`.
-3. Import sample **Basic Usage** từ Package Manager và kiểm tra trong Play Mode:
-   - Mở **Window -> Zeff Studio -> Framework Debugger** + **Addressables Event Viewer** để xác nhận load/release, label batch load, download dependencies, pool `PrewarmSpreadAsync`, `PooledVfxAutoReturn` với `ParticleSystem` thật, `MusicDuckLease`, `AudioCue` voice limit/cooldown, `TimeService` pause leases, `SaveService` trên OS thật, `SceneFlow` Addressables và `UIViewBase` + `CanvasGroup`.
-4. Cài `com.cysharp.unitask` (UPM) -> xác nhận `ZeffStudio.Framework.UniTask` và `ZeffStudio.Framework.UniTask.Tests` tự kích hoạt nhờ `versionDefines`, chạy lại Test Runner (gồm `UniTaskBatch1Tests` và `UniTaskBatch2Tests`).
-5. Thử `Tools -> Zeff Studio -> Async Flag -> Toggle ZEFF_DISABLE_UNITASK` -> xác nhận project biên dịch sạch ở chế độ chỉ dùng `Task` dù UniTask vẫn đang cài.
+3. Kiểm tra giao diện **UI Toolkit** trên cả Dark/Light skin của 3 cửa sổ:
+   - `Window -> Zeff Studio -> Getting Started Guide` (8 tab, cuộn sidebar mượt, nút copy code, nút `Không hiện lại nữa`).
+   - `Window -> Zeff Studio -> Framework Debugger` (Play Mode: KPI strip, search filter, thanh dung lượng pool, tab `Systems`, nút dừng/dọn nhanh).
+   - `Window -> Zeff Studio -> Framework Validator` (quét `AudioConfig`, `AudioCue`, `PoolConfig`, `FrameworkBootstrap` và nút `Ping`).
+4. Kiểm tra runtime Play Mode với Addressables Event Viewer, `PooledVfxAutoReturn` (`ParticleSystem` thật), remote download/label, `MusicDuckLease`, `AudioCue` voice limit/cooldown, `TimeService` pause leases, `SaveService` trên OS thật, `SceneFlow` Addressables và `UIViewBase` + `CanvasGroup`.
+5. Cài `com.cysharp.unitask` (UPM) -> xác nhận `ZeffStudio.Framework.UniTask` và `ZeffStudio.Framework.UniTask.Tests` tự kích hoạt nhờ `versionDefines`, chạy lại Test Runner (gồm `UniTaskBatch1Tests` và `UniTaskBatch2Tests`), và thử `Tools -> Zeff Studio -> Async Flag -> Toggle ZEFF_DISABLE_UNITASK`.
 
 ---
 
 ## 7. Việc còn lại, bước tiếp theo và file nên đọc đầu tiên
 
 ### Việc còn lại / mở rộng gợi ý
-- [ ] Xác nhận thực tế toàn bộ module v0.3.0 trong Unity Editor 2022.3 LTS và Unity 6.
-- [ ] **Đợt 3 (tùy chọn)**: Nâng cấp `FrameworkDebuggerWindow` sang UI Toolkit + Project Validator Window (kiểm tra `AudioMixer`, `AudioCue`, prefab pool) + bổ sung tab hướng dẫn Đợt 1 & Đợt 2 vào `FrameworkWelcomeWindow`.
+- [ ] Xác nhận thực tế toàn bộ runtime module & giao diện 3 cửa sổ UI Toolkit của **v0.4.0** trong Unity Editor 2022.3 LTS và Unity 6.
+- [ ] (Tùy chọn theo thể loại game) Input Context Locker (kèm optional `versionDefines` cho Unity Input System), Localization bridge, Config/Data Table Registry, Red Dot notification tree.
 
 ### File agent nên đọc đầu tiên ở phiên làm việc sau
 1. `docs/FRAMEWORK_HANDOFF.md` (file này)
 2. `AGENTS.md`
 3. `Runtime/Bootstrap/FrameworkServices.cs` (điểm nối toàn bộ module và thứ tự khởi tạo/dọn dẹp)
-4. Module cụ thể cần chỉnh sửa (`Runtime/Messaging/`, `Runtime/Save/`, `Runtime/Time/`, `Runtime/StateMachine/`, `Runtime/Addressables/`, `Runtime/Pooling/`, `Runtime/Audio/`, `Runtime/SceneFlow/`, `Runtime/UI/`, `Runtime/UniTask/`)
+4. Module cụ thể cần chỉnh sửa (`Runtime/Messaging/`, `Runtime/Save/`, `Runtime/Time/`, `Runtime/StateMachine/`, `Runtime/Addressables/`, `Runtime/Pooling/`, `Runtime/Audio/`, `Runtime/SceneFlow/`, `Runtime/UI/`, `Runtime/UniTask/`, `Editor/`)
