@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -12,15 +11,9 @@ using ZeffStudio.Framework.Common;
 namespace ZeffStudio.Framework.Editor
 {
     /// <summary>
-    /// Modern UI Toolkit onboarding and reference guide for Zeff Studio Framework.
-    /// <para>
-    /// Auto-open behavior:
-    /// - Opens automatically once per Unity Editor session when the project loads (via <see cref="SessionState"/>),
-    ///   never re-opening on script recompiles or Play Mode transitions.
-    /// - Skips auto-open in batchmode/CI and when the user enables "Không hiện lại nữa" (persisted per-project
-    ///   in <see cref="EditorPrefs"/> via a deterministic project-path hash).
-    /// - Always re-openable via <c>Window -> Zeff Studio -> Getting Started Guide</c>.
-    /// </para>
+    /// Interactive UI Toolkit onboarding guide featuring 10 switchable layout &amp; visual styles
+    /// (persisted via <see cref="EditorPrefs"/>), auto-open once per session, and "Không hiện lại nữa".
+    /// Open via: Window -> Zeff Studio -> Getting Started Guide.
     /// </summary>
     [InitializeOnLoad]
     public sealed class FrameworkWelcomeWindow : EditorWindow
@@ -29,68 +22,29 @@ namespace ZeffStudio.Framework.Editor
         private const string ResetMenuPath = "Tools/Zeff Studio/Reset Welcome Guide (Show on Startup)";
         private const string SessionShownKey = "ZeffStudio.Framework.WelcomeWindow.ShownThisSession";
         private const string DontShowPrefPrefix = "ZeffStudio.Framework.WelcomeWindow.DontShowAgain.";
+        private const string StylePrefKey = "ZeffStudio.Framework.WelcomeWindow.SelectedStyle";
 
-        private readonly struct NavItemDefinition
-        {
-            public readonly string Number;
-            public readonly string Title;
-            public readonly string Subtitle;
+        [SerializeField] private int _selectedTopic;
+        [SerializeField] private int _wizardStep;
+        [SerializeField] private int _bentoDetailTopic = -1;
+        [SerializeField] private int _codeMode; // 0 = Task, 1 = UniTask
+        [SerializeField] private string _cheatSearch = string.Empty;
+        [SerializeField] private bool _pickerExpanded;
 
-            public NavItemDefinition(string number, string title, string subtitle)
-            {
-                Number = number;
-                Title = title;
-                Subtitle = subtitle;
-            }
-        }
+        private readonly bool[] _accordionOpen = new bool[8] { true, false, false, false, false, false, false, false };
+        private readonly bool[] _wizardDone = new bool[4];
 
-        private static readonly NavItemDefinition[] NavItems =
-        {
-            new NavItemDefinition("01", "Bắt đầu nhanh", "Bootstrap & 4 bước cài"),
-            new NavItemDefinition("02", "Addressables", "Lease, Label & Download"),
-            new NavItemDefinition("03", "Pooling", "Reset, Spread & VFX"),
-            new NavItemDefinition("04", "Audio", "Crossfade, Duck & Limit"),
-            new NavItemDefinition("05", "Messaging & Save", "EventBus & Atomic Save"),
-            new NavItemDefinition("06", "SceneFlow & UI", "Transition & Layer Stack"),
-            new NavItemDefinition("07", "Time & State", "Pause Lease, Timer & FSM"),
-            new NavItemDefinition("08", "Task / UniTask", "Cờ biên dịch ZEFF_UNITASK")
-        };
-
-        private static readonly HashSet<string> CSharpKeywords = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "using", "namespace", "class", "struct", "interface", "public", "private", "protected",
-            "internal", "static", "readonly", "const", "sealed", "void", "bool", "int", "float",
-            "string", "var", "new", "return", "if", "else", "async", "await", "true", "false", "null", "try", "catch"
-        };
-
-        private static readonly HashSet<string> FrameworkTypeNames = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "FrameworkServices", "FrameworkBootstrap", "LeaseBag", "SceneCancellationScope",
-            "AssetLease", "AssetGroupLease", "InstanceLease", "AssetReferenceT", "Sprite", "AudioClip", "GameObject",
-            "AddressablesPrefabPool", "PooledProjectileExample", "PooledVfxAutoReturn", "PoolOptions", "IPoolable",
-            "AudioService", "MusicPlayer", "SfxPlayer", "AudioVolumeController", "AudioConfig",
-            "AudioCue", "AudioPlaybackHandle", "AudioSource", "AudioListener", "PooledAudioSource",
-            "EventBus", "EventSubscription", "SaveService", "SaveLoadResult", "AudioSettingsSaveAdapter",
-            "SceneFlowService", "SceneLease", "SceneLoadRequest", "LoadSceneMode",
-            "UIManager", "UIViewHandle", "UIViewBase", "UILayer", "UIViewLifetime",
-            "TimeService", "PauseLease", "TimerHandle", "AsyncStateMachine", "StateTransitionPolicy",
-            "CancellationToken", "Task", "UniTask", "AsyncBackendInfo"
-        };
-
-        [SerializeField] private int _selectedTab;
-
-        private ThemePalette _theme;
-        private ScrollView _scrollView;
-        private VisualElement _contentHost;
+        private WelcomeStyleId _styleId;
+        private WelcomePalette _pal;
         private VisualElement _toastBanner;
-        private VisualElement _toastAccentBar;
         private Label _toastLabel;
         private IVisualElementScheduledItem _toastHideSchedule;
-        private readonly List<NavButtonView> _navButtons = new List<NavButtonView>();
+        private Texture2D _blueprintTex;
+        private Color _blueprintTexBg;
+        private Color _blueprintTexDot;
 
         static FrameworkWelcomeWindow()
         {
-            // Defer until Editor initialization completes; calling GetWindow inside a static constructor is unsafe.
             EditorApplication.delayCall += TryAutoOpenOnProjectLoad;
         }
 
@@ -98,8 +52,6 @@ namespace ZeffStudio.Framework.Editor
         {
             get
             {
-                // Scope preference per Unity project with a deterministic hash so dismissing in one project
-                // does not hide the onboarding guide in another project.
                 string projectPath = Application.dataPath ?? "default";
                 return DontShowPrefPrefix + ComputeStableHashHex(projectPath);
             }
@@ -111,6 +63,16 @@ namespace ZeffStudio.Framework.Editor
             set => EditorPrefs.SetBool(ProjectDontShowPrefKey, value);
         }
 
+        public static WelcomeStyleId SelectedStyle
+        {
+            get
+            {
+                int raw = EditorPrefs.GetInt(StylePrefKey, (int)WelcomeStyleId.NotionCalmDocs);
+                return (WelcomeStyleId)Mathf.Clamp(raw, 0, WelcomeStyleCatalog.Styles.Length - 1);
+            }
+            set => EditorPrefs.SetInt(StylePrefKey, Mathf.Clamp((int)value, 0, WelcomeStyleCatalog.Styles.Length - 1));
+        }
+
         private static void TryAutoOpenOnProjectLoad()
         {
             if (Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
@@ -118,12 +80,7 @@ namespace ZeffStudio.Framework.Editor
                 return;
             }
 
-            if (DontShowAgain)
-            {
-                return;
-            }
-
-            if (SessionState.GetBool(SessionShownKey, false))
+            if (DontShowAgain || SessionState.GetBool(SessionShownKey, false))
             {
                 return;
             }
@@ -139,14 +96,14 @@ namespace ZeffStudio.Framework.Editor
                 utility: false,
                 title: "Zeff Framework Guide",
                 focus: true);
-            window.minSize = new Vector2(820f, 560f);
+            window.minSize = new Vector2(820f, 540f);
             Rect current = window.position;
-            if (current.width < 820f || current.height < 560f)
+            if (current.width < 820f || current.height < 540f)
             {
                 window.position = new Rect(
                     current.x,
                     current.y,
-                    Mathf.Max(current.width, 920f),
+                    Mathf.Max(current.width, 940f),
                     Mathf.Max(current.height, 640f));
             }
 
@@ -164,358 +121,276 @@ namespace ZeffStudio.Framework.Editor
 
         public void CreateGUI()
         {
-            _theme = ThemePalette.Current();
-            _navButtons.Clear();
+            _styleId = SelectedStyle;
+            RebuildUI();
+        }
+
+        private void OnDisable()
+        {
+            ReleaseBlueprintTexture();
+        }
+
+        private void OnDestroy()
+        {
+            ReleaseBlueprintTexture();
+        }
+
+        private void ReleaseBlueprintTexture()
+        {
+            if (_blueprintTex != null)
+            {
+                UnityEngine.Object.DestroyImmediate(_blueprintTex);
+                _blueprintTex = null;
+            }
+        }
+
+        private void SetStyle(WelcomeStyleId styleId, bool closePicker = false)
+        {
+            _styleId = styleId;
+            SelectedStyle = styleId;
+            if (closePicker)
+            {
+                _pickerExpanded = false;
+            }
+
+            RebuildUI();
+            WelcomeStyleMeta meta = WelcomeStyleCatalog.Styles[(int)styleId];
+            ShowToast($"Đã chuyển sang Style {meta.Code}: {meta.Name}", _pal.Accent);
+        }
+
+        private void CycleStyle(int delta)
+        {
+            int count = WelcomeStyleCatalog.Styles.Length;
+            int next = (((int)_styleId + delta) % count + count) % count;
+            SetStyle((WelcomeStyleId)next, closePicker: false);
+        }
+
+        private void RebuildUI()
+        {
+            _pal = WelcomeStyleCatalog.GetPalette(_styleId, EditorGUIUtility.isProSkin);
 
             VisualElement root = rootVisualElement;
             root.Clear();
             root.style.flexDirection = FlexDirection.Column;
             root.style.flexGrow = 1f;
-            root.style.backgroundColor = _theme.CanvasBg;
+            root.style.backgroundColor = _pal.CanvasBg;
 
-            var mainRow = new VisualElement();
-            mainRow.style.flexDirection = FlexDirection.Row;
-            mainRow.style.flexGrow = 1f;
-            mainRow.style.overflow = Overflow.Hidden;
-            root.Add(mainRow);
+            // Persistent Top Style Switcher Bar + optional 10-style grid drawer
+            root.Add(BuildStyleSwitcherBar());
+            if (_pickerExpanded)
+            {
+                root.Add(BuildStylePickerDrawer());
+            }
 
-            mainRow.Add(BuildSidebar());
-            mainRow.Add(BuildReadingPane());
+            // Inline Toast Banner
+            root.Add(BuildToastBanner());
+
+            // Body Area (renders 1 of the 10 distinct layout engines)
+            var bodyHost = new VisualElement();
+            bodyHost.style.flexGrow = 1f;
+            bodyHost.style.flexDirection = FlexDirection.Column;
+            bodyHost.style.overflow = Overflow.Hidden;
+
+            switch (_styleId)
+            {
+                case WelcomeStyleId.UnityNativePro:
+                    BuildStyle01_UnityNativePro(bodyHost);
+                    break;
+                case WelcomeStyleId.NotionCalmDocs:
+                    BuildStyle02_NotionCalmDocs(bodyHost);
+                    break;
+                case WelcomeStyleId.StepByStepWizard:
+                    BuildStyle03_StepByStepWizard(bodyHost);
+                    break;
+                case WelcomeStyleId.BentoDashboard:
+                    BuildStyle04_BentoDashboard(bodyHost);
+                    break;
+                case WelcomeStyleId.WarmEditorialPaper:
+                    BuildStyle05_WarmEditorialPaper(bodyHost);
+                    break;
+                case WelcomeStyleId.LinearPrecision:
+                    BuildStyle06_LinearPrecision(bodyHost);
+                    break;
+                case WelcomeStyleId.CheatSheetAccordions:
+                    BuildStyle07_CheatSheetAccordions(bodyHost);
+                    break;
+                case WelcomeStyleId.StripeSplitDocsCode:
+                    BuildStyle08_StripeSplitDocsCode(bodyHost);
+                    break;
+                case WelcomeStyleId.BlueprintArchitecture:
+                    BuildStyle09_BlueprintArchitecture(bodyHost);
+                    break;
+                default:
+                    BuildStyle10_MinimalMonoDev(bodyHost);
+                    break;
+            }
+
+            root.Add(bodyHost);
             root.Add(BuildFooter());
-
-            SelectTab(Mathf.Clamp(_selectedTab, 0, NavItems.Length - 1), resetScroll: false);
         }
 
         // ------------------------------------------------------------------
-        // Sidebar Navigation
+        // Shared Persistent Top Bar (Style Switcher) & Toast & Footer
         // ------------------------------------------------------------------
 
-        private VisualElement BuildSidebar()
+        private VisualElement BuildStyleSwitcherBar()
         {
-            var sidebar = new VisualElement();
-            sidebar.style.width = 236f;
-            sidebar.style.flexShrink = 0f;
-            sidebar.style.flexDirection = FlexDirection.Column;
-            sidebar.style.backgroundColor = _theme.SidebarBg;
-            sidebar.style.borderRightWidth = 1f;
-            sidebar.style.borderRightColor = _theme.Border;
+            WelcomeStyleMeta meta = WelcomeStyleCatalog.Styles[(int)_styleId];
 
-            // Brand header
-            var brandRow = new VisualElement();
-            brandRow.style.flexDirection = FlexDirection.Row;
-            brandRow.style.alignItems = Align.Center;
-            SetPadding(brandRow, 16f, 16f, 16f, 14f);
-            brandRow.style.borderBottomWidth = 1f;
-            brandRow.style.borderBottomColor = _theme.Border;
+            var bar = new VisualElement();
+            bar.style.flexDirection = FlexDirection.Row;
+            bar.style.alignItems = Align.Center;
+            bar.style.justifyContent = Justify.SpaceBetween;
+            bar.style.flexShrink = 0f;
+            bar.style.backgroundColor = _pal.SurfaceBg;
+            bar.style.borderBottomWidth = 1f;
+            bar.style.borderBottomColor = _pal.Line;
+            SetPadding(bar, 12f, 12f, 7f, 7f);
 
-            var logoBadge = new VisualElement();
-            logoBadge.style.width = 34f;
-            logoBadge.style.height = 34f;
-            logoBadge.style.flexShrink = 0f;
-            logoBadge.style.alignItems = Align.Center;
-            logoBadge.style.justifyContent = Justify.Center;
-            logoBadge.style.backgroundColor = _theme.Indigo;
-            SetRadius(logoBadge, 9f);
-            SetBorder(logoBadge, 1f, WithAlpha(Color.white, 0.22f));
-            logoBadge.style.marginRight = 10f;
+            // Left: Style switcher controls
+            var left = new VisualElement();
+            left.style.flexDirection = FlexDirection.Row;
+            left.style.alignItems = Align.Center;
 
-            var logoText = new Label("ZF");
-            logoText.style.fontSize = 13f;
-            logoText.style.unityFontStyleAndWeight = FontStyle.Bold;
-            logoText.style.color = Color.white;
-            logoText.style.unityTextAlign = TextAnchor.MiddleCenter;
-            logoBadge.Add(logoText);
-            brandRow.Add(logoBadge);
+            Button prevBtn = CreateCompactButton("◄", () => CycleStyle(-1));
+            prevBtn.tooltip = "Style trước";
+            prevBtn.style.marginRight = 4f;
+            left.Add(prevBtn);
 
-            var brandTitleCol = new VisualElement();
-            brandTitleCol.style.flexDirection = FlexDirection.Column;
-            var brandTitle = new Label("Zeff Studio");
-            brandTitle.style.fontSize = 14f;
-            brandTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
-            brandTitle.style.color = _theme.TextPrimary;
-            var brandSub = new Label("Framework  •  v0.4.0");
-            brandSub.style.fontSize = 10.5f;
-            brandSub.style.color = _theme.TextMuted;
-            brandSub.style.marginTop = 1f;
-            brandTitleCol.Add(brandTitle);
-            brandTitleCol.Add(brandSub);
-            brandRow.Add(brandTitleCol);
+            Button pickerBtn = CreateCompactButton(
+                $"Style {meta.Code}/10: {meta.Name}  {(_pickerExpanded ? "▴" : "▾")}",
+                () => { _pickerExpanded = !_pickerExpanded; RebuildUI(); },
+                accentFill: _pickerExpanded);
+            pickerBtn.tooltip = "Mở bảng chọn nhanh 10 style giao diện";
+            pickerBtn.style.marginRight = 4f;
+            left.Add(pickerBtn);
 
-            sidebar.Add(brandRow);
+            Button nextBtn = CreateCompactButton("►", () => CycleStyle(1));
+            nextBtn.tooltip = "Style sau";
+            left.Add(nextBtn);
 
-            // Section heading
-            var navHeading = new Label("MỤC HƯỚNG DẪN");
-            navHeading.style.fontSize = 10f;
-            navHeading.style.unityFontStyleAndWeight = FontStyle.Bold;
-            navHeading.style.color = _theme.TextMuted;
-            SetPadding(navHeading, 14f, 14f, 12f, 4f);
-            sidebar.Add(navHeading);
+            bar.Add(left);
 
-            // Scrollable navigation items (fits 8 modules cleanly at minimum height)
-            var navScroll = new ScrollView(ScrollViewMode.Vertical);
-            navScroll.style.flexGrow = 1f;
-            navScroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
-            navScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            // Right: Tools & Async status
+            var right = new VisualElement();
+            right.style.flexDirection = FlexDirection.Row;
+            right.style.alignItems = Align.Center;
 
-            for (int i = 0; i < NavItems.Length; i++)
-            {
-                int index = i;
-                Color accent = _theme.AccentForTab(index);
-                NavButtonView navView = CreateNavButton(NavItems[index], accent, () => SelectTab(index, resetScroll: true));
-                _navButtons.Add(navView);
-                navScroll.contentContainer.Add(navView.Button);
-            }
+            var flagPill = new Label(AsyncBackendInfo.IsUniTaskEnabled ? "UniTask" : "Task Only");
+            flagPill.style.fontSize = 10f;
+            flagPill.style.unityFontStyleAndWeight = FontStyle.Bold;
+            flagPill.style.color = AsyncBackendInfo.IsUniTaskEnabled ? _pal.Positive : _pal.SubText;
+            flagPill.style.backgroundColor = WelcomeStyleCatalog.WithAlpha(
+                AsyncBackendInfo.IsUniTaskEnabled ? _pal.Positive : _pal.Line,
+                _pal.IsDark ? 0.18f : 0.25f);
+            SetPadding(flagPill, 7f, 7f, 3f, 3f);
+            SetRadius(flagPill, 4f);
+            flagPill.style.marginRight = 6f;
+            flagPill.tooltip = AsyncBackendInfo.Summary;
+            right.Add(flagPill);
 
-            sidebar.Add(navScroll);
-
-            // Sidebar bottom tools & status
-            var utilSection = new VisualElement();
-            utilSection.style.borderTopWidth = 1f;
-            utilSection.style.borderTopColor = _theme.Border;
-            SetPadding(utilSection, 12f, 12f, 12f, 12f);
-
-            var statusPill = new VisualElement();
-            statusPill.style.flexDirection = FlexDirection.Row;
-            statusPill.style.alignItems = Align.Center;
-            statusPill.style.backgroundColor = _theme.SubtleBg;
-            SetBorder(statusPill, 1f, _theme.Border);
-            SetRadius(statusPill, 6f);
-            SetPadding(statusPill, 9f, 9f, 6f, 6f);
-            statusPill.style.marginBottom = 8f;
-            statusPill.tooltip = AsyncBackendInfo.Summary;
-
-            Color statusColor = AsyncBackendInfo.IsUniTaskEnabled ? _theme.Emerald : _theme.Indigo;
-            var statusDot = new VisualElement();
-            statusDot.style.width = 8f;
-            statusDot.style.height = 8f;
-            statusDot.style.flexShrink = 0f;
-            statusDot.style.backgroundColor = statusColor;
-            SetRadius(statusDot, 4f);
-            statusDot.style.marginRight = 7f;
-            statusPill.Add(statusDot);
-
-            var statusText = new Label(AsyncBackendInfo.IsUniTaskEnabled ? "UniTask Active" : "Task Only (C#)");
-            statusText.style.fontSize = 11f;
-            statusText.style.unityFontStyleAndWeight = FontStyle.Bold;
-            statusText.style.color = _theme.TextSecondary;
-            statusPill.Add(statusText);
-            utilSection.Add(statusPill);
-
-            Button debuggerBtn = CreateSecondaryButton("Mở Framework Debugger", () =>
+            Button dbgBtn = CreateCompactButton("Debugger", () =>
             {
                 FrameworkDebuggerWindow.Open();
-                ShowToast("Đã mở cửa sổ Framework Debugger.", _theme.Indigo);
+                ShowToast("Đã mở Framework Debugger.", _pal.Accent);
             });
-            debuggerBtn.style.marginBottom = 6f;
-            utilSection.Add(debuggerBtn);
+            dbgBtn.style.marginRight = 4f;
+            right.Add(dbgBtn);
 
-            Button validatorBtn = CreateSecondaryButton("Mở Project Validator", () =>
+            Button valBtn = CreateCompactButton("Validator", () =>
             {
                 FrameworkValidatorWindow.Open();
-                ShowToast("Đã mở cửa sổ Framework Validator.", _theme.Violet);
+                ShowToast("Đã mở Framework Validator.", _pal.Accent);
             });
-            validatorBtn.style.marginBottom = 6f;
-            utilSection.Add(validatorBtn);
+            valBtn.style.marginRight = 4f;
+            right.Add(valBtn);
 
-            Button handoffBtn = CreateSecondaryButton("Mở tài liệu Handoff", OpenHandoffDocument);
-            utilSection.Add(handoffBtn);
+            Button docBtn = CreateCompactButton("Handoff", OpenHandoffDocument);
+            right.Add(docBtn);
 
-            sidebar.Add(utilSection);
-            return sidebar;
+            bar.Add(right);
+            return bar;
         }
 
-        private NavButtonView CreateNavButton(NavItemDefinition def, Color accent, Action onClick)
+        private VisualElement BuildStylePickerDrawer()
         {
-            var btn = new Button(onClick);
-            btn.text = string.Empty;
-            btn.style.backgroundImage = StyleKeyword.None;
-            btn.style.flexDirection = FlexDirection.Row;
-            btn.style.alignItems = Align.Center;
-            btn.style.unityTextAlign = TextAnchor.MiddleLeft;
-            SetMargin(btn, 10f, 10f, 2f, 2f);
-            SetPadding(btn, 9f, 10f, 7f, 7f);
-            SetRadius(btn, 8f);
-            SetBorder(btn, 1f, Color.clear);
-            btn.style.borderLeftWidth = 3f;
+            var drawer = new VisualElement();
+            drawer.style.flexDirection = FlexDirection.Column;
+            drawer.style.flexShrink = 0f;
+            drawer.style.backgroundColor = _pal.CardBg;
+            drawer.style.borderBottomWidth = 1f;
+            drawer.style.borderBottomColor = _pal.Line;
+            SetPadding(drawer, 12f, 12f, 10f, 10f);
 
-            var numBadge = new VisualElement();
-            numBadge.style.width = 24f;
-            numBadge.style.height = 24f;
-            numBadge.style.flexShrink = 0f;
-            numBadge.style.alignItems = Align.Center;
-            numBadge.style.justifyContent = Justify.Center;
-            SetRadius(numBadge, 6f);
-            numBadge.style.marginRight = 9f;
+            var hintRow = new VisualElement();
+            hintRow.style.flexDirection = FlexDirection.Row;
+            hintRow.style.alignItems = Align.Center;
+            hintRow.style.justifyContent = Justify.SpaceBetween;
+            hintRow.style.marginBottom = 8f;
 
-            var numLabel = new Label(def.Number);
-            numLabel.style.fontSize = 10.5f;
-            numLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            numLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
-            numBadge.Add(numLabel);
-            btn.Add(numBadge);
+            var hint = new Label("CHỌN NHANH 1 TRONG 10 STYLE GIAO DIỆN (TỰ LƯU CHO LẦN MỞ SAU)");
+            hint.style.fontSize = 10f;
+            hint.style.unityFontStyleAndWeight = FontStyle.Bold;
+            hint.style.color = _pal.SubText;
+            hintRow.Add(hint);
 
-            var textCol = new VisualElement();
-            textCol.style.flexDirection = FlexDirection.Column;
-            textCol.style.flexShrink = 1f;
+            hintRow.Add(CreateCompactButton("Ẩn bảng ✕", () => { _pickerExpanded = false; RebuildUI(); }));
+            drawer.Add(hintRow);
 
-            var titleLabel = new Label(def.Title);
-            titleLabel.style.fontSize = 12f;
-
-            var subLabel = new Label(def.Subtitle);
-            subLabel.style.fontSize = 10f;
-            subLabel.style.color = _theme.TextMuted;
-            subLabel.style.marginTop = 1f;
-
-            textCol.Add(titleLabel);
-            textCol.Add(subLabel);
-            btn.Add(textCol);
-
-            var view = new NavButtonView(btn, numBadge, numLabel, titleLabel, accent);
-
-            btn.RegisterCallback<MouseEnterEvent>(_ =>
+            // 2 rows x 5 columns grid
+            for (int r = 0; r < 2; r++)
             {
-                view.IsHovered = true;
-                ApplyNavButtonStyle(view);
-            });
-            btn.RegisterCallback<MouseLeaveEvent>(_ =>
-            {
-                view.IsHovered = false;
-                ApplyNavButtonStyle(view);
-            });
+                var row = new VisualElement();
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.marginBottom = r == 0 ? 5f : 0f;
 
-            return view;
+                for (int c = 0; c < 5; c++)
+                {
+                    int idx = r * 5 + c;
+                    WelcomeStyleMeta meta = WelcomeStyleCatalog.Styles[idx];
+                    WelcomeStyleId id = meta.Id;
+                    bool isActive = id == _styleId;
+
+                    var btn = new Button(() => SetStyle(id, closePicker: true)) { text = meta.ShortName };
+                    btn.tooltip = $"{meta.Name} — {meta.Tagline}";
+                    btn.style.backgroundImage = StyleKeyword.None;
+                    btn.style.flexGrow = 1f;
+                    btn.style.flexBasis = 0f;
+                    btn.style.fontSize = 11f;
+                    btn.style.unityFontStyleAndWeight = isActive ? FontStyle.Bold : FontStyle.Normal;
+                    btn.style.marginRight = c < 4 ? 5f : 0f;
+                    SetPadding(btn, 6f, 6f, 6f, 6f);
+                    SetRadius(btn, 6f);
+                    btn.style.backgroundColor = isActive
+                        ? _pal.Accent
+                        : WelcomeStyleCatalog.WithAlpha(_pal.Line, _pal.IsDark ? 0.35f : 0.45f);
+                    btn.style.color = isActive ? Color.white : _pal.Text;
+                    SetBorder(btn, 1f, isActive ? _pal.Accent : _pal.Line);
+                    row.Add(btn);
+                }
+
+                drawer.Add(row);
+            }
+
+            return drawer;
         }
 
-        private void SelectTab(int tabIndex, bool resetScroll)
+        private VisualElement BuildToastBanner()
         {
-            _selectedTab = tabIndex;
-
-            for (int i = 0; i < _navButtons.Count; i++)
-            {
-                _navButtons[i].IsActive = i == _selectedTab;
-                ApplyNavButtonStyle(_navButtons[i]);
-            }
-
-            if (_contentHost == null)
-            {
-                return;
-            }
-
-            _contentHost.Clear();
-            switch (_selectedTab)
-            {
-                case 0:
-                    BuildQuickStartContent(_contentHost);
-                    break;
-                case 1:
-                    BuildAddressablesContent(_contentHost);
-                    break;
-                case 2:
-                    BuildPoolingContent(_contentHost);
-                    break;
-                case 3:
-                    BuildAudioContent(_contentHost);
-                    break;
-                case 4:
-                    BuildMessagingSaveContent(_contentHost);
-                    break;
-                case 5:
-                    BuildSceneFlowUIContent(_contentHost);
-                    break;
-                case 6:
-                    BuildTimeStateContent(_contentHost);
-                    break;
-                case 7:
-                    BuildAsyncFlagContent(_contentHost);
-                    break;
-            }
-
-            if (resetScroll && _scrollView != null)
-            {
-                _scrollView.scrollOffset = Vector2.zero;
-            }
-        }
-
-        private void ApplyNavButtonStyle(NavButtonView view)
-        {
-            if (view.IsActive)
-            {
-                view.Button.style.backgroundColor = WithAlpha(view.Accent, _theme.IsDark ? 0.16f : 0.11f);
-                view.Button.style.borderTopColor = WithAlpha(view.Accent, 0.28f);
-                view.Button.style.borderRightColor = WithAlpha(view.Accent, 0.28f);
-                view.Button.style.borderBottomColor = WithAlpha(view.Accent, 0.28f);
-                view.Button.style.borderLeftColor = view.Accent;
-
-                view.NumberBadge.style.backgroundColor = view.Accent;
-                view.NumberLabel.style.color = Color.white;
-                view.TitleLabel.style.color = _theme.TextPrimary;
-                view.TitleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            }
-            else
-            {
-                view.Button.style.backgroundColor = view.IsHovered ? _theme.CardHoverBg : Color.clear;
-                view.Button.style.borderTopColor = Color.clear;
-                view.Button.style.borderRightColor = Color.clear;
-                view.Button.style.borderBottomColor = Color.clear;
-                view.Button.style.borderLeftColor = view.IsHovered ? WithAlpha(view.Accent, 0.45f) : Color.clear;
-
-                view.NumberBadge.style.backgroundColor = WithAlpha(view.Accent, _theme.IsDark ? 0.16f : 0.12f);
-                view.NumberLabel.style.color = view.Accent;
-                view.TitleLabel.style.color = view.IsHovered ? _theme.TextPrimary : _theme.TextSecondary;
-                view.TitleLabel.style.unityFontStyleAndWeight = FontStyle.Normal;
-            }
-        }
-
-        // ------------------------------------------------------------------
-        // Right Reading Pane + Toast
-        // ------------------------------------------------------------------
-
-        private VisualElement BuildReadingPane()
-        {
-            var pane = new VisualElement();
-            pane.style.flexGrow = 1f;
-            pane.style.flexShrink = 1f;
-            pane.style.flexDirection = FlexDirection.Column;
-            pane.style.overflow = Overflow.Hidden;
-
-            // Toast notification banner (collapsed until triggered)
             _toastBanner = new VisualElement();
             _toastBanner.style.display = DisplayStyle.None;
-            _toastBanner.style.flexDirection = FlexDirection.Row;
-            _toastBanner.style.alignItems = Align.Center;
-            _toastBanner.style.backgroundColor = _theme.CardBg;
+            _toastBanner.style.flexShrink = 0f;
+            _toastBanner.style.backgroundColor = _pal.CardBg;
             _toastBanner.style.borderBottomWidth = 1f;
-            _toastBanner.style.borderBottomColor = _theme.Border;
-            SetPadding(_toastBanner, 16f, 16f, 9f, 9f);
-
-            _toastAccentBar = new VisualElement();
-            _toastAccentBar.style.width = 4f;
-            _toastAccentBar.style.height = 16f;
-            SetRadius(_toastAccentBar, 2f);
-            _toastAccentBar.style.marginRight = 10f;
-            _toastBanner.Add(_toastAccentBar);
+            _toastBanner.style.borderBottomColor = _pal.Accent;
+            SetPadding(_toastBanner, 14f, 14f, 6f, 6f);
 
             _toastLabel = new Label();
-            _toastLabel.style.fontSize = 12f;
+            _toastLabel.style.fontSize = 11.5f;
             _toastLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            _toastLabel.style.color = _theme.TextPrimary;
-            _toastLabel.style.whiteSpace = WhiteSpace.Normal;
-            _toastLabel.style.flexShrink = 1f;
+            _toastLabel.style.color = _pal.Text;
             _toastBanner.Add(_toastLabel);
-            pane.Add(_toastBanner);
-
-            _scrollView = new ScrollView(ScrollViewMode.Vertical);
-            _scrollView.style.flexGrow = 1f;
-            _scrollView.verticalScrollerVisibility = ScrollerVisibility.Auto;
-            _scrollView.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            SetPadding(_scrollView.contentContainer, 24f, 26f, 22f, 28f);
-
-            _contentHost = new VisualElement();
-            _contentHost.style.flexDirection = FlexDirection.Column;
-            _scrollView.Add(_contentHost);
-            pane.Add(_scrollView);
-
-            return pane;
+            return _toastBanner;
         }
 
         private void ShowToast(string message, Color accent)
@@ -525,8 +400,8 @@ namespace ZeffStudio.Framework.Editor
                 return;
             }
 
-            _toastAccentBar.style.backgroundColor = accent;
             _toastLabel.text = message;
+            _toastBanner.style.borderBottomColor = accent;
             _toastBanner.style.display = DisplayStyle.Flex;
 
             _toastHideSchedule?.Pause();
@@ -536,432 +411,8 @@ namespace ZeffStudio.Framework.Editor
                 {
                     _toastBanner.style.display = DisplayStyle.None;
                 }
-            }).StartingIn(3500);
+            }).StartingIn(2800);
         }
-
-        // ------------------------------------------------------------------
-        // Tab 1: Quick Start
-        // ------------------------------------------------------------------
-
-        private void BuildQuickStartContent(VisualElement parent)
-        {
-            Color accent = _theme.Indigo;
-            VisualElement hero = CreateHeroBanner(
-                "QUICK START",
-                "Thiết lập Zeff Studio Framework",
-                "Kiến trúc không Singleton global: mọi service (Addressables, Pooling, Audio) đều được khởi tạo và dọn dẹp tường minh qua FrameworkBootstrap / FrameworkServices.",
-                accent,
-                out VisualElement ctaRow);
-
-            Button createBtn = CreatePrimaryButton("+ Tạo FrameworkBootstrap trong Scene", accent, CreateBootstrapInActiveScene);
-            createBtn.style.marginRight = 8f;
-            ctaRow.Add(createBtn);
-
-            Button dbgBtn = CreateSecondaryButton("Mở Framework Debugger", () => FrameworkDebuggerWindow.Open(), fullWidth: false);
-            ctaRow.Add(dbgBtn);
-            parent.Add(hero);
-
-            // Architecture Lifecycle Flow Card
-            VisualElement flowCard = CreateCard(marginBottom: 14f);
-            flowCard.Add(CreateCardHeading("Vòng đời khởi tạo & dọn dẹp xác định (Dependency DAG)", _theme.TextPrimary));
-
-            flowCard.Add(CreateFlowStrip(
-                "Khởi tạo:",
-                135f,
-                accent,
-                "1. Addressables",
-                "2. Pools",
-                "3. Audio"));
-
-            VisualElement teardownStrip = CreateFlowStrip(
-                "Dọn dẹp (OnDestroy):",
-                135f,
-                _theme.Amber,
-                "1. Audio",
-                "2. Pools",
-                "3. Addressables");
-            teardownStrip.style.marginTop = 8f;
-            flowCard.Add(teardownStrip);
-            parent.Add(flowCard);
-
-            // 4 Step Cards
-            string cAccent = _theme.Hex(accent);
-            string cSky = _theme.Hex(_theme.Sky);
-            string cEmerald = _theme.Hex(_theme.Emerald);
-            string cAmber = _theme.Hex(_theme.Amber);
-
-            parent.Add(CreateStepCard(
-                "01",
-                "Thêm FrameworkBootstrap vào scene khởi động",
-                accent,
-                $"Bấm nút <color={cAccent}><b>+ Tạo FrameworkBootstrap trong Scene</b></color> ở trên hoặc tự gắn component <b>FrameworkBootstrap</b> lên GameObject gốc.",
-                "Bật <b>Dont Destroy On Load</b> để giữ xuyên suốt các scene, và bật <b>Dispose Scene Pools On Unload</b> để tự giải phóng pool theo từng scene."));
-
-            parent.Add(CreateStepCard(
-                "02",
-                "Cấu hình Audio & tái sử dụng nguồn âm thanh (tùy chọn)",
-                _theme.Amber,
-                $"Tạo ScriptableObject: <color={cAmber}><b>Assets → Create → Zeff Studio → Framework → Audio Config</b></color> rồi kéo vào <b>FrameworkBootstrap</b>.",
-                "Nếu project đã có <b>AudioMixer</b>, <b>AudioSource</b> nhạc nền hoặc prefab SFX riêng, gán trực tiếp vào <b>AudioConfig</b> / <b>Existing Source</b> để kế thừa."));
-
-            parent.Add(CreateStepCard(
-                "03",
-                "Truyền tham chiếu FrameworkServices cho caller",
-                _theme.Sky,
-                $"Kéo tham chiếu <b>FrameworkBootstrap</b> vào controller hoặc đăng ký <color={cSky}><b>bootstrap.Services</b></color> vào DI container (VContainer / Zenject).",
-                "Caller giữ lease/pool gắn với vòng đời màn hình hoặc scene, không gọi qua biến global tĩnh."));
-
-            parent.Add(CreateStepCard(
-                "04",
-                "Theo dõi & kiểm thử trực tiếp trong Play Mode",
-                _theme.Emerald,
-                $"Mở <color={cEmerald}><b>Window → Zeff Studio → Framework Debugger</b></color> để soi trực tiếp số lượng lease, Active/Idle từng pool và audio đang phát.",
-                "Import mẫu chạy thử hoàn chỉnh tại <b>Package Manager → Zeff Studio Framework → Samples → Basic Usage</b>."));
-        }
-
-        // ------------------------------------------------------------------
-        // Tab 2: Addressables
-        // ------------------------------------------------------------------
-
-        private void BuildAddressablesContent(VisualElement parent)
-        {
-            Color accent = _theme.Sky;
-            parent.Add(CreateHeroBanner(
-                "ADDRESSABLES",
-                "Quyền sở hữu Handle tường minh",
-                "Mỗi lời gọi Load hoặc Instantiate luôn trả về một Lease độc lập và có đường giải phóng tương ứng — không rò rỉ handle khi load lỗi hay đổi scene giữa chừng.",
-                accent,
-                out _));
-
-            parent.Add(CreateCallout(
-                "LƯU Ý QUAN TRỌNG",
-                "Không gọi trực tiếp AssetReference.LoadAssetAsync() (vì Unity cache 1 handle duy nhất gây lỗi khi nhiều caller load đồng thời). Luôn đi qua services.Addressables và truyền CancellationToken.",
-                _theme.Amber));
-
-            // 2-Column Ownership Cards
-            parent.Add(CreateTwoColumnRow(
-                CreateInfoColumnCard(
-                    "Load Asset  →  AssetLease<T>",
-                    accent,
-                    "Caller giữ <b>AssetLease&lt;T&gt;</b> trong suốt thời gian dùng <b>lease.Asset</b>.",
-                    "Gom nhiều lease vào <b>LeaseBag</b> để tự release hàng loạt theo thứ tự LIFO trong <b>OnDestroy()</b>.",
-                    "Gọi <b>lease.Release()</b> nhiều lần hoàn toàn an toàn (idempotent)."),
-                CreateInfoColumnCard(
-                    "Instantiate  →  InstanceLease",
-                    _theme.Indigo,
-                    "Trả về <b>InstanceLease</b> bọc <b>Addressables.ReleaseInstance</b>.",
-                    "Nếu caller rời scene giữa lúc đang load (<b>SceneCancellationScope</b> hủy), loader tự release handle ngay khi Addressables hoàn tất.",
-                    "Nhiều caller dùng chung 1 key giữ các lease độc lập dựa trên ref-count gốc của Unity.")));
-
-            const string code =
-@"private readonly LeaseBag _leases = new LeaseBag();
-
-async Task LoadIconAsync(FrameworkServices services, AssetReferenceT<Sprite> iconRef)
-{
-    using var scope = SceneCancellationScope.CreateForScene(
-        gameObject.scene, destroyCancellationToken);
-
-    AssetLease<Sprite> lease = _leases.Add(
-        await services.Addressables.LoadAssetAsync<Sprite>(iconRef, scope.Token));
-
-    image.sprite = lease.Asset;
-}
-
-void OnDestroy() => _leases.Dispose(); // Tự gọi Release() mọi lease đang giữ";
-
-            parent.Add(CreateCodeBlock("C#  •  Load Asset + LeaseBag + SceneCancellationScope", code));
-        }
-
-        // ------------------------------------------------------------------
-        // Tab 3: Pooling
-        // ------------------------------------------------------------------
-
-        private void BuildPoolingContent(VisualElement parent)
-        {
-            Color accent = _theme.Emerald;
-            parent.Add(CreateHeroBanner(
-                "POOLING",
-                "Object, Component & Addressables Prefab Pool",
-                "Ranh giới reset state rạch ròi giữa Pool và IPoolable, chống trả hai lần O(1) và đảm bảo giải phóng tài nguyên Addressables theo đúng thứ tự an toàn.",
-                accent,
-                out _));
-
-            parent.Add(CreateTwoColumnRow(
-                CreateInfoColumnCard(
-                    "Pool tự xử lý lúc Rent / Return",
-                    accent,
-                    "<b>Rent:</b> SetParent → Position/Rotation → <b>SetActive(true)</b> trước rồi mới gọi <b>OnRentFromPool()</b>.",
-                    "<b>Return:</b> Gọi <b>OnReturnToPool()</b> khi còn active, sau đó mới <b>SetActive(false)</b> và reset local transform.",
-                    "<b>Double-Return:</b> Kiểm tra O(1) bằng active/idle HashSet — mặc định ghi cảnh báo & bỏ qua (hoặc chọn ThrowException)."),
-                CreateInfoColumnCard(
-                    "Component (IPoolable) tự xử lý",
-                    _theme.Sky,
-                    "Reset dữ liệu gameplay riêng: HP, vận tốc, timer, trạng thái đã bắn.",
-                    "Dọn coroutine, particle system, trail renderer hoặc event listener trong <b>OnReturnToPool()</b>.",
-                    "Gắn <b>ownerScene</b> khi tạo qua <b>PoolRegistry</b> để tự động đóng pool lúc đổi scene.")));
-
-            VisualElement teardownCard = CreateCard(marginBottom: 14f);
-            teardownCard.Add(CreateCardHeading("Thứ tự đóng AddressablesPrefabPool<T>.Dispose() (Bắt buộc)", _theme.TextPrimary));
-            teardownCard.Add(CreateFlowStrip(
-                "Đóng Pool:",
-                0f,
-                accent,
-                "1. Hủy Active Instances",
-                "2. Hủy Idle Instances",
-                "3. Release AssetLease<GameObject>"));
-            parent.Add(teardownCard);
-
-            const string code =
-@"var pool = services.Pools.CreateAddressablesPrefabPool<PooledProjectileExample>(
-    projectilePrefabRef,
-    new PoolOptions { PoolName = ""[Pool] Projectile"", MaxSize = 32 },
-    ownerScene: gameObject.scene);
-
-await pool.PrewarmAsync(8, ct);
-
-PooledProjectileExample bullet = pool.Rent(spawnPos, spawnRot);
-// ... sau khi dùng xong:
-pool.Return(bullet);";
-
-            parent.Add(CreateCodeBlock("C#  •  AddressablesPrefabPool<T>", code));
-        }
-
-        // ------------------------------------------------------------------
-        // Tab 4: Audio
-        // ------------------------------------------------------------------
-
-        private void BuildAudioContent(VisualElement parent)
-        {
-            Color accent = _theme.Amber;
-            parent.Add(CreateHeroBanner(
-                "AUDIO",
-                "Tách biệt Nhạc nền (BGM) & Hiệu ứng (SFX)",
-                "Tận dụng AudioMixer có sẵn, quản lý pooled AudioSource thông minh và giữ AudioClip Addressables cho tới khi mọi lượt phát kết thúc.",
-                accent,
-                out _));
-
-            parent.Add(CreateTwoColumnRow(
-                CreateInfoColumnCard(
-                    "MusicPlayer (BGM + Crossfade)",
-                    accent,
-                    "2 kênh crossfade mượt theo <b>unscaledDeltaTime</b>.",
-                    "Trong lúc crossfade, cả lease bài cũ lẫn bài mới đều được giữ; lease bài cũ chỉ release sau khi fade-out xong.",
-                    "Đổi bài giữa lúc đang load sẽ hủy lượt load cũ ngay để tránh phát đè."),
-                CreateInfoColumnCard(
-                    "SfxPlayer (Pooled AudioSource)",
-                    _theme.Sky,
-                    "Chỉ trả <b>PooledAudioSource</b> về pool khi phát xong tự nhiên hoặc bị gọi <b>Stop()</b> (an toàn khi Pause / AudioListener.pause).",
-                    "Mỗi lượt phát Addressables giữ 1 lease riêng — clip chỉ unload khi lượt phát chồng cuối cùng kết thúc.",
-                    "<b>AudioPlaybackHandle</b> theo thế hệ ID, không dừng nhầm source đã tái sử dụng.")));
-
-            parent.Add(CreateCallout(
-                "CẤU HÌNH AUDIO TRONG INSPECTOR",
-                "Tạo AudioCue qua Assets → Create → Zeff Studio → Framework → Audio Cue (hỗ trợ cả Direct Clip lẫn Addressable Clip) và AudioConfig để tránh giảm âm 2 lần khi dùng AudioMixer.",
-                accent));
-
-            const string code =
-@"services.Audio.Volume.SetMasterVolume(0.8f);
-await services.Audio.Music.PlayCueAsync(bgmCue, cancellationToken: ct);
-
-AudioPlaybackHandle sfx = await services.Audio.Sfx.PlayCueAsync(
-    shootCue, transform.position, ct);
-
-// Dừng sớm an toàn — tự giải phóng clip lease & trả AudioSource về pool
-sfx.Stop();";
-
-            parent.Add(CreateCodeBlock("C#  •  Volume, MusicPlayer & Pooled SfxPlayer", code));
-        }
-
-        // ------------------------------------------------------------------
-        // Tab 5: Task / UniTask Flag
-        // ------------------------------------------------------------------
-
-        private void BuildAsyncFlagContent(VisualElement parent)
-        {
-            Color accent = _theme.Violet;
-            parent.Add(CreateHeroBanner(
-                "ASYNC BACKEND",
-                "Tách biệt Task và UniTask bằng Flag",
-                "Dùng đồng thời cả C# Task lẫn UniTask (zero Task allocation) thông qua assembly ZeffStudio.Framework.UniTask và cờ biên dịch ZEFF_UNITASK.",
-                accent,
-                out _));
-
-            // Live Control Card
-            VisualElement controlCard = CreateCard(marginBottom: 14f);
-            controlCard.Add(CreateCardHeading("Trạng thái cờ biên dịch hiện tại", _theme.TextPrimary));
-
-            var statusRow = new VisualElement();
-            statusRow.style.flexDirection = FlexDirection.Row;
-            statusRow.style.alignItems = Align.Center;
-            statusRow.style.marginBottom = 10f;
-
-            bool uniTaskActive = AsyncBackendInfo.IsUniTaskEnabled;
-            Color dotColor = uniTaskActive ? _theme.Emerald : _theme.Indigo;
-            var dot = new VisualElement();
-            dot.style.width = 10f;
-            dot.style.height = 10f;
-            dot.style.backgroundColor = dotColor;
-            SetRadius(dot, 5f);
-            dot.style.marginRight = 8f;
-            statusRow.Add(dot);
-
-            var summaryLabel = new Label(AsyncBackendInfo.Summary);
-            summaryLabel.style.fontSize = 12.5f;
-            summaryLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            summaryLabel.style.color = _theme.TextPrimary;
-            statusRow.Add(summaryLabel);
-            controlCard.Add(statusRow);
-
-            var buttonRow = new VisualElement();
-            buttonRow.style.flexDirection = FlexDirection.Row;
-            Button toggleUniTaskBtn = CreatePrimaryButton("Toggle ZEFF_UNITASK", accent, () =>
-            {
-                AsyncFlagMenuItems.ToggleUniTaskFlag();
-                ShowToast("Đã đảo cờ ZEFF_UNITASK trong PlayerSettings (Unity sẽ tự biên dịch lại).", accent);
-            });
-            toggleUniTaskBtn.style.marginRight = 8f;
-            buttonRow.Add(toggleUniTaskBtn);
-
-            Button toggleDisableBtn = CreateSecondaryButton("Toggle ZEFF_DISABLE_UNITASK", () =>
-            {
-                AsyncFlagMenuItems.ToggleDisableUniTaskFlag();
-                ShowToast("Đã đảo cờ ZEFF_DISABLE_UNITASK trong PlayerSettings.", _theme.Amber);
-            }, fullWidth: false);
-            buttonRow.Add(toggleDisableBtn);
-            controlCard.Add(buttonRow);
-            parent.Add(controlCard);
-
-            parent.Add(CreateTwoColumnRow(
-                CreateInfoColumnCard(
-                    "Chế độ Task (Mặc định)",
-                    _theme.Indigo,
-                    "Core assemblies hoàn toàn không tham chiếu UniTask — luôn biên dịch sạch 100% khi project không cài UniTask.",
-                    "Gọi <b>LoadAssetAsync</b>, <b>PrewarmAsync</b>, <b>PlayCueAsync</b> trả về <b>Task</b> chuẩn.",
-                    "Tắt nhánh UniTask chủ động bất cứ lúc nào bằng cờ <b>ZEFF_DISABLE_UNITASK</b>."),
-                CreateInfoColumnCard(
-                    "Chế độ UniTask (ZEFF_UNITASK)",
-                    accent,
-                    "Khi cài <b>com.cysharp.unitask</b> qua UPM, <b>versionDefines</b> tự bật <b>ZEFF_UNITASK</b>.",
-                    "Dùng chung state machine callback với bản Task — không cấp phát <b>Task</b> trung gian.",
-                    "Gọi <b>LoadAssetUniTaskAsync</b>, <b>RentUniTaskAsync</b>, <b>PlayUniTaskAsync</b>.")));
-
-            const string code =
-                "#if ZEFF_UNITASK && !ZEFF_DISABLE_UNITASK\n" +
-                "using Cysharp.Threading.Tasks;\n" +
-                "using ZeffStudio.Framework.UniTaskIntegration;\n\n" +
-                "AssetLease<Sprite> lease =\n" +
-                "    await services.Addressables.LoadAssetUniTaskAsync<Sprite>(key, ct);\n" +
-                "#else\n" +
-                "AssetLease<Sprite> lease =\n" +
-                "    await services.Addressables.LoadAssetAsync<Sprite>(key, ct);\n" +
-                "#endif";
-
-            parent.Add(CreateCodeBlock("C#  •  Chuyển đổi linh hoạt giữa UniTask và Task", code));
-        }
-
-        private void BuildMessagingSaveContent(VisualElement parent)
-        {
-            Color accent = _theme.AccentForTab(4);
-            parent.Add(CreateHeroBanner(
-                "ĐỢT 1  •  MESSAGING & SAVE",
-                "EventBus theo instance & Save nguyên tử có phiên bản",
-                "Truyền sự kiện struct ít GC không dùng static event, và lưu JSON an toàn (.tmp -> replace + .bak) kèm nâng cấp schema.",
-                accent,
-                out _));
-
-            parent.Add(CreateTwoColumnRow(
-                CreateInfoColumnCard(
-                    "EventBus (Runtime/Messaging)",
-                    accent,
-                    "<b>Subscribe&lt;T&gt;(handler, priority)</b> trả về <b>EventSubscription</b> (IDisposable) để đưa thẳng vào <b>LeaseBag</b>.",
-                    "An toàn khi thêm/hủy listener ngay trong lúc <b>Publish</b>; cách ly ngoại lệ giữa các subscriber."),
-                CreateInfoColumnCard(
-                    "SaveService (Runtime/Save)",
-                    accent,
-                    "<b>AtomicFileSaveStorage</b> ghi <b>.tmp -> flush -> replace</b> và giữ bản dự phòng <b>.bak</b> khi mất điện.",
-                    "Bọc phiên bản bằng <b>SaveEnvelope</b>; hỗ trợ <b>ISaveMigration</b> và <b>AudioSettingsSaveAdapter</b>.")));
-
-            const string code =
-                "_leases.Add(services.Events.Subscribe<DamageEvent>(e => UpdateHp(e.Amount), priority: 10));\n" +
-                "services.Events.Publish(new DamageEvent(25));\n\n" +
-                "services.Save.RegisterMigration(\"profile\", new ProfileV1ToV2Migration());\n" +
-                "SaveLoadResult<Profile> res = await services.Save.LoadAsync<Profile>(\"profile\", 2, persistIfMigrated: true);\n" +
-                "_leases.Add(AudioSettingsSaveAdapter.AttachAutoSave(services.Save, services.Audio.Volume));";
-
-            parent.Add(CreateCodeBlock("C#  •  EventBus, SaveService & AudioSettingsSaveAdapter", code));
-        }
-
-        private void BuildSceneFlowUIContent(VisualElement parent)
-        {
-            Color accent = _theme.AccentForTab(5);
-            parent.Add(CreateHeroBanner(
-                "ĐỢT 1  •  SCENEFLOW & UI",
-                "Chuyển scene an toàn & Quản lý UI theo tầng",
-                "Dọn PoolRegistry trước khi unload scene, hỗ trợ cả SceneManager lẫn Addressables và khóa input trong transition UI.",
-                accent,
-                out _));
-
-            parent.Add(CreateTwoColumnRow(
-                CreateInfoColumnCard(
-                    "SceneFlowService",
-                    accent,
-                    "Hỗ trợ <b>FromBuildSettings</b> và <b>FromAddressables</b> (trả về <b>SceneLease</b>).",
-                    "Tự unload scene Additive nếu bị hủy giữa chừng và báo tiến độ qua <b>IProgress&lt;float&gt;</b>."),
-                CreateInfoColumnCard(
-                    "UIManager & UIViewBase",
-                    accent,
-                    "5 tầng: <b>Hud, Screen, Popup, Overlay, Loading</b> kèm <b>OnFocus / OnBlur / TryHandleBack</b>.",
-                    "Hỗ trợ <b>DestroyOnClose</b> và <b>Pooled</b>; giải phóng mọi <b>InstanceLease</b> trước Addressables.")));
-
-            const string code =
-                "SceneLease level = await services.SceneFlow.LoadSceneAsync(\n" +
-                "    SceneLoadRequest.FromAddressables(\"scene/gameplay\", LoadSceneMode.Single),\n" +
-                "    progress: new Progress<float>(p => loadingBar.value = p), cancellationToken: ct);\n\n" +
-                "UIViewHandle popup = await services.UI.ShowAsync(\n" +
-                "    \"ui/confirm_popup\", UILayer.Popup, lifetime: UIViewLifetime.Pooled, cancellationToken: ct);\n" +
-                "await popup.CloseAsync();";
-
-            parent.Add(CreateCodeBlock("C#  •  SceneFlowService & UIManager", code));
-        }
-
-        private void BuildTimeStateContent(VisualElement parent)
-        {
-            Color accent = _theme.AccentForTab(6);
-            parent.Add(CreateHeroBanner(
-                "ĐỢT 2  •  TIME & STATEMACHINE",
-                "Pause theo Lease, Timer & AsyncStateMachine",
-                "Không bao giờ đè Time.timeScale lẫn nhau, tách timer scaled/unscaled và chống chuyển state chồng chéo.",
-                accent,
-                out _));
-
-            parent.Add(CreateTwoColumnRow(
-                CreateInfoColumnCard(
-                    "TimeService (ZeffStudio.Framework.Timing)",
-                    accent,
-                    "Nhiều hệ thống giữ <b>PauseLease</b> -> chỉ resume khi TẤT CẢ đều dispose.",
-                    "<b>TimeScaleOverrideLease</b> theo priority; <b>TimerService</b> hỗ trợ repeating &amp; unscaled."),
-                CreateInfoColumnCard(
-                    "AsyncStateMachine<TContext>",
-                    accent,
-                    "<b>EnterAsync / Tick / ExitAsync</b> kèm <b>ActiveStateToken</b> tự hủy khi rời state.",
-                    "Chính sách <b>RejectIfTransitioning</b> hoặc <b>CancelAndReplace</b>.")));
-
-            const string code =
-                "using (services.Time.Scale.AcquirePauseLease(\"PausePopup\"))\n" +
-                "using (services.Audio.Music.AcquireDuckLease(duckScale: 0.3f, fadeSeconds: 0.2f))\n" +
-                "{\n" +
-                "    // timeScale = 0 & BGM tự giảm xuống 0.3 trong lúc mở popup.\n" +
-                "}\n" +
-                "TimerHandle cd = services.Time.Timers.Schedule(2f, OnReady, useUnscaledTime: false);\n\n" +
-                "var fsm = new AsyncStateMachine<GameContext>(ctx);\n" +
-                "await fsm.ChangeStateAsync(new GameplayState(), StateTransitionPolicy.CancelAndReplace, ct);";
-
-            parent.Add(CreateCodeBlock("C#  •  PauseLease, MusicDuckLease, Timer & AsyncStateMachine", code));
-        }
-
-        // ------------------------------------------------------------------
-        // Sticky Footer Bar
-        // ------------------------------------------------------------------
 
         private VisualElement BuildFooter()
         {
@@ -970,573 +421,1334 @@ sfx.Stop();";
             footer.style.alignItems = Align.Center;
             footer.style.justifyContent = Justify.SpaceBetween;
             footer.style.flexShrink = 0f;
-            footer.style.backgroundColor = _theme.FooterBg;
+            footer.style.backgroundColor = _pal.SurfaceBg;
             footer.style.borderTopWidth = 1f;
-            footer.style.borderTopColor = _theme.Border;
-            SetPadding(footer, 18f, 18f, 10f, 10f);
+            footer.style.borderTopColor = _pal.Line;
+            SetPadding(footer, 14f, 14f, 8f, 8f);
 
-            var leftCol = new VisualElement();
-            leftCol.style.flexDirection = FlexDirection.Column;
-
-            // Use Toggle.text (not constructor label) so checkbox sits cleanly on the left with no inspector column gap.
-            var startupToggle = new Toggle
+            var toggle = new Toggle();
+            toggle.text = "Không hiện lại nữa";
+            toggle.value = DontShowAgain;
+            toggle.style.color = _pal.SubText;
+            toggle.style.fontSize = 11.5f;
+            toggle.RegisterValueChangedCallback(evt =>
             {
-                text = "Không tự mở lại khi mở project này",
-                value = DontShowAgain
-            };
-            startupToggle.style.color = _theme.TextPrimary;
-            startupToggle.style.fontSize = 12f;
-            SetMargin(startupToggle, 0f, 0f, 0f, 2f);
-            startupToggle.RegisterValueChangedCallback(evt => DontShowAgain = evt.newValue);
-            leftCol.Add(startupToggle);
+                DontShowAgain = evt.newValue;
+                ShowToast(
+                    evt.newValue
+                        ? "Đã tắt tự động mở cửa sổ này khi load project."
+                        : "Đã bật lại tự động mở cửa sổ này khi load project.",
+                    evt.newValue ? _pal.Warning : _pal.Positive);
+            });
+            footer.Add(toggle);
 
-            var hintLabel = new Label($"Mở lại bất cứ lúc nào: {MenuPath}");
-            hintLabel.style.fontSize = 10.5f;
-            hintLabel.style.color = _theme.TextMuted;
-            leftCol.Add(hintLabel);
-            footer.Add(leftCol);
+            var right = new VisualElement();
+            right.style.flexDirection = FlexDirection.Row;
+            right.style.alignItems = Align.Center;
 
-            var rightGroup = new VisualElement();
-            rightGroup.style.flexDirection = FlexDirection.Row;
-            rightGroup.style.alignItems = Align.Center;
+            var ver = new Label("v0.4.0");
+            ver.style.fontSize = 11f;
+            ver.style.color = _pal.SubText;
+            ver.style.marginRight = 10f;
+            right.Add(ver);
 
-            Button dontShowBtn = CreateSecondaryButton("Không hiện lại nữa", () =>
+            Button neverBtn = CreateCompactButton("Không hiện lại nữa", () =>
             {
                 DontShowAgain = true;
                 Close();
-            }, fullWidth: false);
-            dontShowBtn.style.marginRight = 8f;
-            rightGroup.Add(dontShowBtn);
+            });
+            neverBtn.style.marginRight = 6f;
+            right.Add(neverBtn);
 
-            Button closeBtn = CreatePrimaryButton("Đóng", _theme.Indigo, Close);
-            rightGroup.Add(closeBtn);
+            Button closeBtn = CreateCompactButton("Đóng", Close, accentFill: true);
+            right.Add(closeBtn);
 
-            footer.Add(rightGroup);
+            footer.Add(right);
             return footer;
         }
 
         // ------------------------------------------------------------------
-        // Reusable UI Building Blocks
+        // STYLE 01: Unity Native Pro (Top toolbar + centered reading column)
         // ------------------------------------------------------------------
 
-        private VisualElement CreateHeroBanner(
-            string category,
-            string title,
-            string subtitle,
-            Color accent,
-            out VisualElement ctaRow)
+        private void BuildStyle01_UnityNativePro(VisualElement parent)
         {
-            var banner = new VisualElement();
-            banner.style.backgroundColor = WithAlpha(accent, _theme.IsDark ? 0.11f : 0.08f);
-            SetBorder(banner, 1f, WithAlpha(accent, _theme.IsDark ? 0.34f : 0.25f));
-            SetRadius(banner, 12f);
-            SetPadding(banner, 20f, 20f, 18f, 18f);
-            banner.style.marginBottom = 14f;
+            var tabStrip = new ScrollView(ScrollViewMode.Horizontal);
+            tabStrip.style.flexShrink = 0f;
+            tabStrip.style.backgroundColor = _pal.SurfaceBg;
+            tabStrip.style.borderBottomWidth = 1f;
+            tabStrip.style.borderBottomColor = _pal.Line;
+            tabStrip.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+            tabStrip.horizontalScrollerVisibility = ScrollerVisibility.Auto;
+            SetPadding(tabStrip, 12f, 12f, 6f, 6f);
+            tabStrip.contentContainer.style.flexDirection = FlexDirection.Row;
 
-            var pillRow = new VisualElement();
-            pillRow.style.flexDirection = FlexDirection.Row;
+            for (int i = 0; i < WelcomeStyleCatalog.Topics.Length; i++)
+            {
+                int idx = i;
+                GuideTopic t = WelcomeStyleCatalog.Topics[i];
+                bool active = idx == _selectedTopic;
+                var btn = new Button(() => { _selectedTopic = idx; RebuildUI(); }) { text = t.ShortTitle };
+                btn.style.backgroundImage = StyleKeyword.None;
+                btn.style.fontSize = 11.5f;
+                btn.style.unityFontStyleAndWeight = active ? FontStyle.Bold : FontStyle.Normal;
+                btn.style.marginRight = 4f;
+                SetPadding(btn, 10f, 10f, 5f, 5f);
+                SetRadius(btn, 4f);
+                btn.style.backgroundColor = active ? _pal.CardBg : Color.clear;
+                btn.style.color = active ? _pal.Text : _pal.SubText;
+                SetBorder(btn, 1f, active ? _pal.Line : Color.clear);
+                tabStrip.contentContainer.Add(btn);
+            }
+            parent.Add(tabStrip);
 
-            var pill = new Label(category);
-            pill.style.fontSize = 9.5f;
-            pill.style.unityFontStyleAndWeight = FontStyle.Bold;
-            pill.style.color = accent;
-            pill.style.backgroundColor = WithAlpha(accent, _theme.IsDark ? 0.20f : 0.14f);
-            SetPadding(pill, 8f, 8f, 3f, 3f);
-            SetRadius(pill, 5f);
-            pillRow.Add(pill);
-            banner.Add(pillRow);
+            ScrollView scroll = CreateVerticalScroll(parent, 18f);
+            var col = new VisualElement();
+            col.style.width = Length.Percent(100f);
+            col.style.maxWidth = 720f;
+            col.style.alignSelf = Align.Center;
 
-            var titleLabel = new Label(title);
-            titleLabel.style.fontSize = 19f;
-            titleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            titleLabel.style.color = _theme.TextPrimary;
-            titleLabel.style.whiteSpace = WhiteSpace.Normal;
-            titleLabel.style.marginTop = 8f;
-            banner.Add(titleLabel);
+            GuideTopic topic = CurrentTopic();
+            col.Add(CreateHeading(topic.Title, 20f));
+            col.Add(CreateBody(topic.Summary, 4f, 14f));
 
-            var subLabel = new Label(subtitle);
-            subLabel.style.fontSize = 12f;
-            subLabel.style.color = _theme.TextSecondary;
-            subLabel.style.whiteSpace = WhiteSpace.Normal;
-            subLabel.style.marginTop = 5f;
-            banner.Add(subLabel);
+            var divider = CreateDivider(12f);
+            col.Add(divider);
 
-            ctaRow = new VisualElement();
-            ctaRow.style.flexDirection = FlexDirection.Row;
-            ctaRow.style.flexWrap = Wrap.Wrap;
-            ctaRow.style.marginTop = 12f;
-            banner.Add(ctaRow);
+            for (int i = 0; i < topic.Bullets.Length; i++)
+            {
+                var row = new VisualElement();
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = Align.Center;
+                row.style.justifyContent = Justify.SpaceBetween;
+                row.style.backgroundColor = _pal.CardBg;
+                SetBorder(row, 1f, _pal.Line);
+                SetRadius(row, 4f);
+                SetPadding(row, 12f, 12f, 9f, 9f);
+                row.style.marginBottom = 7f;
 
-            return banner;
+                var lbl = new Label($"<b>{i + 1}.</b>  {topic.Bullets[i]}");
+                lbl.enableRichText = true;
+                lbl.style.fontSize = 12f;
+                lbl.style.color = _pal.Text;
+                lbl.style.whiteSpace = WhiteSpace.Normal;
+                lbl.style.flexShrink = 1f;
+                row.Add(lbl);
+
+                if (i == 0 && topic.Index == 0)
+                {
+                    row.Add(CreateCompactButton("Tạo ngay", CreateBootstrapInActiveScene, accentFill: true));
+                }
+
+                col.Add(row);
+            }
+
+            col.Add(CreateCodeBlock(topic, marginTop: 10f, showSwitcher: true));
+            scroll.contentContainer.Add(col);
         }
 
-        private VisualElement CreateCard(float marginBottom = 10f)
+        // ------------------------------------------------------------------
+        // STYLE 02: Notion Calm Docs (Flat sidebar, borderless reading flow)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle02_NotionCalmDocs(VisualElement parent)
         {
+            var split = new VisualElement();
+            split.style.flexDirection = FlexDirection.Row;
+            split.style.flexGrow = 1f;
+
+            // Airy single-line sidebar
+            var side = new ScrollView(ScrollViewMode.Vertical);
+            side.style.width = 180f;
+            side.style.flexShrink = 0f;
+            side.style.backgroundColor = _pal.SurfaceBg;
+            side.style.borderRightWidth = 1f;
+            side.style.borderRightColor = _pal.Line;
+            side.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            SetPadding(side, 10f, 10f, 14f, 14f);
+
+            var brand = new Label("Zeff Guide");
+            brand.style.fontSize = 13f;
+            brand.style.unityFontStyleAndWeight = FontStyle.Bold;
+            brand.style.color = _pal.Text;
+            SetPadding(brand, 8f, 8f, 2f, 10f);
+            side.contentContainer.Add(brand);
+
+            for (int i = 0; i < WelcomeStyleCatalog.Topics.Length; i++)
+            {
+                int idx = i;
+                GuideTopic t = WelcomeStyleCatalog.Topics[i];
+                bool active = idx == _selectedTopic;
+                var btn = new Button(() => { _selectedTopic = idx; RebuildUI(); }) { text = $"•  {t.ShortTitle}" };
+                btn.style.backgroundImage = StyleKeyword.None;
+                btn.style.unityTextAlign = TextAnchor.MiddleLeft;
+                btn.style.fontSize = 12f;
+                btn.style.unityFontStyleAndWeight = active ? FontStyle.Bold : FontStyle.Normal;
+                SetPadding(btn, 8f, 8f, 6f, 6f);
+                SetRadius(btn, 5f);
+                btn.style.marginBottom = 2f;
+                SetBorder(btn, 0f, Color.clear);
+                btn.style.backgroundColor = active ? WelcomeStyleCatalog.WithAlpha(_pal.Line, 0.7f) : Color.clear;
+                btn.style.color = active ? _pal.Text : _pal.SubText;
+                side.contentContainer.Add(btn);
+            }
+            split.Add(side);
+
+            ScrollView scroll = CreateVerticalScroll(split, 30f);
+            var col = new VisualElement();
+            col.style.width = Length.Percent(100f);
+            col.style.maxWidth = 660f;
+            col.style.alignSelf = Align.Center;
+
+            GuideTopic topic = CurrentTopic();
+            col.Add(CreateHeading(topic.Title, 24f));
+            col.Add(CreateBody(topic.Summary, 8f, 18f));
+            col.Add(CreateDivider(16f));
+
+            var subHead = CreateHeading("Điểm cần nhớ", 14f);
+            subHead.style.marginBottom = 8f;
+            col.Add(subHead);
+
+            for (int i = 0; i < topic.Bullets.Length; i++)
+            {
+                var line = new Label($"—   {topic.Bullets[i]}");
+                line.style.fontSize = 13f;
+                line.style.color = _pal.Text;
+                line.style.whiteSpace = WhiteSpace.Normal;
+                line.style.marginBottom = 8f;
+                col.Add(line);
+            }
+
+            if (topic.Index == 0)
+            {
+                var actionRow = new VisualElement();
+                actionRow.style.flexDirection = FlexDirection.Row;
+                actionRow.style.marginTop = 8f;
+                actionRow.style.marginBottom = 10f;
+                actionRow.Add(CreateCompactButton("+ Tạo FrameworkBootstrap", CreateBootstrapInActiveScene, accentFill: true));
+                col.Add(actionRow);
+            }
+
+            col.Add(CreateCodeBlock(topic, marginTop: 14f, showSwitcher: true));
+            scroll.contentContainer.Add(col);
+            parent.Add(split);
+        }
+
+        // ------------------------------------------------------------------
+        // STYLE 03: Step-by-Step Wizard (1 step per screen, low cognitive load)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle03_StepByStepWizard(VisualElement parent)
+        {
+            _wizardStep = Mathf.Clamp(_wizardStep, 0, WelcomeStyleCatalog.WizardSteps.Length - 1);
+
+            // Stepper bar
+            var stepper = new VisualElement();
+            stepper.style.flexDirection = FlexDirection.Row;
+            stepper.style.alignItems = Align.Center;
+            stepper.style.justifyContent = Justify.Center;
+            stepper.style.flexShrink = 0f;
+            stepper.style.backgroundColor = _pal.SurfaceBg;
+            stepper.style.borderBottomWidth = 1f;
+            stepper.style.borderBottomColor = _pal.Line;
+            SetPadding(stepper, 16f, 16f, 12f, 12f);
+
+            for (int i = 0; i < WelcomeStyleCatalog.WizardSteps.Length; i++)
+            {
+                int idx = i;
+                WizardStepData st = WelcomeStyleCatalog.WizardSteps[i];
+                bool isCurrent = idx == _wizardStep;
+                bool isDone = _wizardDone[i];
+
+                var stepBtn = new Button(() => { _wizardStep = idx; RebuildUI(); })
+                {
+                    text = $"{(isDone ? "✓" : (i + 1).ToString())}  {st.ShortLabel}"
+                };
+                stepBtn.style.backgroundImage = StyleKeyword.None;
+                stepBtn.style.fontSize = 11.5f;
+                stepBtn.style.unityFontStyleAndWeight = isCurrent ? FontStyle.Bold : FontStyle.Normal;
+                SetPadding(stepBtn, 11f, 11f, 5f, 5f);
+                SetRadius(stepBtn, 16f);
+                btnColor(stepBtn, isCurrent ? _pal.Accent : (isDone ? WelcomeStyleCatalog.WithAlpha(_pal.Positive, 0.2f) : _pal.CardBg),
+                    isCurrent ? Color.white : (isDone ? _pal.Positive : _pal.SubText),
+                    isCurrent ? _pal.Accent : _pal.Line);
+                stepper.Add(stepBtn);
+
+                if (i < WelcomeStyleCatalog.WizardSteps.Length - 1)
+                {
+                    var connector = new VisualElement();
+                    connector.style.width = 24f;
+                    connector.style.height = 2f;
+                    connector.style.backgroundColor = isDone ? _pal.Positive : _pal.Line;
+                    connector.style.marginLeft = 6f;
+                    connector.style.marginRight = 6f;
+                    stepper.Add(connector);
+                }
+            }
+            parent.Add(stepper);
+
+            ScrollView scroll = CreateVerticalScroll(parent, 24f);
+            WizardStepData step = WelcomeStyleCatalog.WizardSteps[_wizardStep];
+
             var card = new VisualElement();
-            card.style.backgroundColor = _theme.CardBg;
-            SetBorder(card, 1f, _theme.Border);
-            SetRadius(card, 10f);
-            SetPadding(card, 16f, 16f, 14f, 14f);
-            card.style.marginBottom = marginBottom;
-            return card;
+            card.style.width = Length.Percent(100f);
+            card.style.maxWidth = 560f;
+            card.style.alignSelf = Align.Center;
+            card.style.backgroundColor = _pal.CardBg;
+            SetBorder(card, 1f, _pal.Line);
+            SetRadius(card, 12f);
+            SetPadding(card, 28f, 28f, 26f, 24f);
+
+            var badge = new Label($"BƯỚC {step.StepNumber} / 04");
+            badge.style.fontSize = 11f;
+            badge.style.unityFontStyleAndWeight = FontStyle.Bold;
+            badge.style.color = _pal.Accent;
+            badge.style.alignSelf = Align.Center;
+            badge.style.marginBottom = 8f;
+            card.Add(badge);
+
+            var title = CreateHeading(step.Title, 20f);
+            title.style.unityTextAlign = TextAnchor.MiddleCenter;
+            card.Add(title);
+
+            var desc = CreateBody(step.Description, 8f, 16f);
+            desc.style.unityTextAlign = TextAnchor.MiddleCenter;
+            card.Add(desc);
+
+            // Primary step action
+            Button actBtn = CreatePrimaryWizardAction(step.ActionLabel);
+            actBtn.style.alignSelf = Align.Center;
+            actBtn.style.marginBottom = 14f;
+            card.Add(actBtn);
+
+            card.Add(CreateSimpleCodeBox(step.CodeSnippet, "C#"));
+
+            var doneToggle = new Toggle();
+            doneToggle.text = "Đánh dấu đã hoàn thành bước này";
+            doneToggle.value = _wizardDone[_wizardStep];
+            doneToggle.style.marginTop = 14f;
+            doneToggle.style.alignSelf = Align.Center;
+            doneToggle.style.color = _pal.SubText;
+            doneToggle.RegisterValueChangedCallback(evt =>
+            {
+                _wizardDone[_wizardStep] = evt.newValue;
+                RebuildUI();
+            });
+            card.Add(doneToggle);
+
+            // Prev / Next row
+            var navRow = new VisualElement();
+            navRow.style.flexDirection = FlexDirection.Row;
+            navRow.style.justifyContent = Justify.SpaceBetween;
+            navRow.style.borderTopWidth = 1f;
+            navRow.style.borderTopColor = _pal.Line;
+            navRow.style.paddingTop = 14f;
+            navRow.style.marginTop = 16f;
+
+            Button backBtn = CreateCompactButton("← Quay lại", () =>
+            {
+                _wizardStep = Math.Max(0, _wizardStep - 1);
+                RebuildUI();
+            });
+            backBtn.SetEnabled(_wizardStep > 0);
+            navRow.Add(backBtn);
+
+            bool isLast = _wizardStep == WelcomeStyleCatalog.WizardSteps.Length - 1;
+            Button nextBtn = CreateCompactButton(
+                isLast ? "Xem tài liệu đầy đủ →" : "Bước tiếp theo →",
+                () =>
+                {
+                    if (isLast)
+                    {
+                        SetStyle(WelcomeStyleId.StripeSplitDocsCode, closePicker: true);
+                    }
+                    else
+                    {
+                        _wizardDone[_wizardStep] = true;
+                        _wizardStep++;
+                        RebuildUI();
+                    }
+                },
+                accentFill: true);
+            navRow.Add(nextBtn);
+
+            card.Add(navRow);
+            scroll.contentContainer.Add(card);
         }
 
-        private static Label CreateCardHeading(string text, Color color)
+        // ------------------------------------------------------------------
+        // STYLE 04: Bento Dashboard Cards (Overview grid -> detail view)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle04_BentoDashboard(VisualElement parent)
+        {
+            ScrollView scroll = CreateVerticalScroll(parent, 18f);
+
+            if (_bentoDetailTopic >= 0 && _bentoDetailTopic < WelcomeStyleCatalog.Topics.Length)
+            {
+                GuideTopic topic = WelcomeStyleCatalog.Topics[_bentoDetailTopic];
+                var col = new VisualElement();
+                col.style.maxWidth = 760f;
+                col.style.width = Length.Percent(100f);
+                col.style.alignSelf = Align.Center;
+
+                var backBtn = CreateCompactButton("← Về lưới tổng quan Bento", () => { _bentoDetailTopic = -1; RebuildUI(); });
+                backBtn.style.alignSelf = Align.FlexStart;
+                backBtn.style.marginBottom = 12f;
+                col.Add(backBtn);
+
+                var detailCard = new VisualElement();
+                detailCard.style.backgroundColor = _pal.CardBg;
+                SetBorder(detailCard, 1f, _pal.Line);
+                detailCard.style.borderTopWidth = 3f;
+                detailCard.style.borderTopColor = WelcomeStyleCatalog.ParseHex(topic.AccentHex, _pal.Accent);
+                SetRadius(detailCard, 10f);
+                SetPadding(detailCard, 20f, 20f, 18f, 18f);
+
+                detailCard.Add(CreateHeading(topic.Title, 20f));
+                detailCard.Add(CreateBody(topic.Summary, 6f, 12f));
+                for (int i = 0; i < topic.Bullets.Length; i++)
+                {
+                    var b = new Label($"•  {topic.Bullets[i]}");
+                    b.style.fontSize = 12.5f;
+                    b.style.color = _pal.Text;
+                    b.style.whiteSpace = WhiteSpace.Normal;
+                    b.style.marginBottom = 5f;
+                    detailCard.Add(b);
+                }
+                detailCard.Add(CreateCodeBlock(topic, marginTop: 12f, showSwitcher: true));
+                col.Add(detailCard);
+                scroll.contentContainer.Add(col);
+                return;
+            }
+
+            // Hero row (2:1)
+            var heroRow = new VisualElement();
+            heroRow.style.flexDirection = FlexDirection.Row;
+            heroRow.style.marginBottom = 12f;
+
+            var hero = new VisualElement();
+            hero.style.flexGrow = 2f;
+            hero.style.flexBasis = 0f;
+            hero.style.backgroundColor = _pal.CardBg;
+            SetBorder(hero, 1f, _pal.Line);
+            SetRadius(hero, 10f);
+            SetPadding(hero, 18f, 18f, 16f, 16f);
+            hero.style.marginRight = 10f;
+            var k = new Label("KHỞI ĐỘNG NHANH  •  v0.4.0");
+            k.style.fontSize = 10.5f;
+            k.style.unityFontStyleAndWeight = FontStyle.Bold;
+            k.style.color = _pal.Accent;
+            hero.Add(k);
+            hero.Add(CreateHeading("Zeff Studio Framework", 20f));
+            hero.Add(CreateBody("Bấm vào bất kỳ ô module nào bên dưới để mở hướng dẫn và code mẫu tương ứng.", 4f, 0f));
+            heroRow.Add(hero);
+
+            var quick = new VisualElement();
+            quick.style.flexGrow = 1f;
+            quick.style.flexBasis = 0f;
+            quick.style.backgroundColor = _pal.CardBg;
+            SetBorder(quick, 1f, _pal.Line);
+            SetRadius(quick, 10f);
+            SetPadding(quick, 14f, 14f, 14f, 14f);
+            quick.style.justifyContent = Justify.Center;
+            Button createBoot = CreateCompactButton("+ Tạo Bootstrap", CreateBootstrapInActiveScene, accentFill: true);
+            createBoot.style.marginBottom = 6f;
+            quick.Add(createBoot);
+            Button openVal = CreateCompactButton("Quét Validator", FrameworkValidatorWindow.Open);
+            openVal.style.marginBottom = 6f;
+            quick.Add(openVal);
+            quick.Add(CreateCompactButton("Mở Debugger", FrameworkDebuggerWindow.Open));
+            heroRow.Add(quick);
+            scroll.contentContainer.Add(heroRow);
+
+            // 8 Module Bento tiles (3-column rows)
+            for (int r = 0; r < 3; r++)
+            {
+                var row = new VisualElement();
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.marginBottom = 10f;
+                for (int c = 0; c < 3; c++)
+                {
+                    int idx = r * 3 + c;
+                    if (idx >= WelcomeStyleCatalog.Topics.Length)
+                    {
+                        var empty = new VisualElement();
+                        empty.style.flexGrow = 1f;
+                        empty.style.flexBasis = 0f;
+                        empty.style.marginRight = c < 2 ? 10f : 0f;
+                        row.Add(empty);
+                        continue;
+                    }
+
+                    GuideTopic t = WelcomeStyleCatalog.Topics[idx];
+                    Color accent = WelcomeStyleCatalog.ParseHex(t.AccentHex, _pal.Accent);
+                    var tile = new Button(() => { _bentoDetailTopic = idx; RebuildUI(); }) { text = string.Empty };
+                    tile.style.backgroundImage = StyleKeyword.None;
+                    tile.style.flexGrow = 1f;
+                    tile.style.flexBasis = 0f;
+                    tile.style.flexDirection = FlexDirection.Column;
+                    tile.style.alignItems = Align.FlexStart;
+                    tile.style.backgroundColor = _pal.CardBg;
+                    SetBorder(tile, 1f, _pal.Line);
+                    tile.style.borderTopWidth = 3f;
+                    tile.style.borderTopColor = accent;
+                    SetRadius(tile, 10f);
+                    SetPadding(tile, 14f, 14f, 12f, 12f);
+                    tile.style.marginRight = c < 2 ? 10f : 0f;
+
+                    var tag = new Label(t.Group);
+                    tag.style.fontSize = 9.5f;
+                    tag.style.unityFontStyleAndWeight = FontStyle.Bold;
+                    tag.style.color = accent;
+                    tile.Add(tag);
+
+                    var name = new Label(t.ShortTitle);
+                    name.style.fontSize = 14f;
+                    name.style.unityFontStyleAndWeight = FontStyle.Bold;
+                    name.style.color = _pal.Text;
+                    name.style.marginTop = 3f;
+                    tile.Add(name);
+
+                    var badge = new Label(t.InitDisposeBadge);
+                    badge.style.fontSize = 10.5f;
+                    badge.style.color = _pal.SubText;
+                    badge.style.marginTop = 4f;
+                    tile.Add(badge);
+
+                    row.Add(tile);
+                }
+                scroll.contentContainer.Add(row);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // STYLE 05: Warm Editorial Paper (Book-like centered reading flow)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle05_WarmEditorialPaper(VisualElement parent)
+        {
+            ScrollView scroll = CreateVerticalScroll(parent, 28f);
+            var col = new VisualElement();
+            col.style.width = Length.Percent(100f);
+            col.style.maxWidth = 640f;
+            col.style.alignSelf = Align.Center;
+
+            GuideTopic topic = CurrentTopic();
+
+            var chapterBar = new VisualElement();
+            chapterBar.style.flexDirection = FlexDirection.Row;
+            chapterBar.style.justifyContent = Justify.SpaceBetween;
+            chapterBar.style.alignItems = Align.Center;
+            chapterBar.style.borderBottomWidth = 1f;
+            chapterBar.style.borderBottomColor = _pal.Line;
+            chapterBar.style.paddingBottom = 8f;
+            chapterBar.style.marginBottom = 18f;
+
+            var chapterLbl = new Label($"CHƯƠNG {topic.Code}  —  {topic.ShortTitle.ToUpperInvariant()}");
+            chapterLbl.style.fontSize = 10.5f;
+            chapterLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            chapterLbl.style.color = _pal.Accent;
+            chapterBar.Add(chapterLbl);
+
+            var countLbl = new Label($"{topic.Index + 1} / {WelcomeStyleCatalog.Topics.Length}");
+            countLbl.style.fontSize = 11f;
+            countLbl.style.color = _pal.SubText;
+            chapterBar.Add(countLbl);
+            col.Add(chapterBar);
+
+            col.Add(CreateHeading(topic.Title, 24f));
+            col.Add(CreateBody(topic.Summary, 10f, 18f));
+
+            // Editorial pull-quote
+            var quote = new VisualElement();
+            quote.style.borderLeftWidth = 3f;
+            quote.style.borderLeftColor = _pal.Accent;
+            quote.style.paddingLeft = 14f;
+            quote.style.marginBottom = 18f;
+            for (int i = 0; i < topic.Bullets.Length; i++)
+            {
+                var p = new Label(topic.Bullets[i]);
+                p.style.fontSize = 12.5f;
+                p.style.color = _pal.Text;
+                p.style.whiteSpace = WhiteSpace.Normal;
+                p.style.marginBottom = i < topic.Bullets.Length - 1 ? 6f : 0f;
+                quote.Add(p);
+            }
+            col.Add(quote);
+
+            col.Add(CreateCodeBlock(topic, marginTop: 4f, showSwitcher: true));
+
+            // Chapter prev/next
+            var pager = new VisualElement();
+            pager.style.flexDirection = FlexDirection.Row;
+            pager.style.justifyContent = Justify.SpaceBetween;
+            pager.style.marginTop = 20f;
+            pager.style.paddingTop = 12f;
+            pager.style.borderTopWidth = 1f;
+            pager.style.borderTopColor = _pal.Line;
+
+            Button prev = CreateCompactButton("← Chương trước", () =>
+            {
+                _selectedTopic = (_selectedTopic - 1 + WelcomeStyleCatalog.Topics.Length) % WelcomeStyleCatalog.Topics.Length;
+                RebuildUI();
+            });
+            Button next = CreateCompactButton("Chương tiếp →", () =>
+            {
+                _selectedTopic = (_selectedTopic + 1) % WelcomeStyleCatalog.Topics.Length;
+                RebuildUI();
+            }, accentFill: true);
+            pager.Add(prev);
+            pager.Add(next);
+            col.Add(pager);
+
+            scroll.contentContainer.Add(col);
+        }
+
+        // ------------------------------------------------------------------
+        // STYLE 06: Linear Precision (Grouped sidebar + crisp key/value table)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle06_LinearPrecision(VisualElement parent)
+        {
+            var split = new VisualElement();
+            split.style.flexDirection = FlexDirection.Row;
+            split.style.flexGrow = 1f;
+
+            var side = new ScrollView(ScrollViewMode.Vertical);
+            side.style.width = 188f;
+            side.style.flexShrink = 0f;
+            side.style.backgroundColor = _pal.SurfaceBg;
+            side.style.borderRightWidth = 1f;
+            side.style.borderRightColor = _pal.Line;
+            side.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            SetPadding(side, 8f, 8f, 10f, 10f);
+
+            string lastGroup = null;
+            for (int i = 0; i < WelcomeStyleCatalog.Topics.Length; i++)
+            {
+                int idx = i;
+                GuideTopic t = WelcomeStyleCatalog.Topics[i];
+                if (t.Group != lastGroup)
+                {
+                    lastGroup = t.Group;
+                    var gh = new Label(lastGroup);
+                    gh.style.fontSize = 9.5f;
+                    gh.style.unityFontStyleAndWeight = FontStyle.Bold;
+                    gh.style.color = _pal.SubText;
+                    SetPadding(gh, 8f, 8f, i == 0 ? 2f : 12f, 4f);
+                    side.contentContainer.Add(gh);
+                }
+
+                bool active = idx == _selectedTopic;
+                var btn = new Button(() => { _selectedTopic = idx; RebuildUI(); }) { text = t.ShortTitle };
+                btn.style.backgroundImage = StyleKeyword.None;
+                btn.style.unityTextAlign = TextAnchor.MiddleLeft;
+                btn.style.fontSize = 11.5f;
+                btn.style.unityFontStyleAndWeight = active ? FontStyle.Bold : FontStyle.Normal;
+                SetPadding(btn, 8f, 8f, 5f, 5f);
+                SetRadius(btn, 5f);
+                btn.style.marginBottom = 2f;
+                SetBorder(btn, 0f, Color.clear);
+                btn.style.backgroundColor = active ? WelcomeStyleCatalog.WithAlpha(_pal.Accent, _pal.IsDark ? 0.18f : 0.12f) : Color.clear;
+                btn.style.color = active ? _pal.Accent : _pal.SubText;
+                side.contentContainer.Add(btn);
+            }
+            split.Add(side);
+
+            ScrollView scroll = CreateVerticalScroll(split, 20f);
+            GuideTopic topic = CurrentTopic();
+
+            var topRow = new VisualElement();
+            topRow.style.flexDirection = FlexDirection.Row;
+            topRow.style.justifyContent = Justify.SpaceBetween;
+            topRow.style.alignItems = Align.Center;
+            topRow.Add(CreateHeading(topic.ShortTitle, 19f));
+
+            var badge = new Label(topic.InitDisposeBadge);
+            badge.style.fontSize = 10.5f;
+            badge.style.color = _pal.SubText;
+            badge.style.backgroundColor = _pal.CardBg;
+            SetBorder(badge, 1f, _pal.Line);
+            SetRadius(badge, 4f);
+            SetPadding(badge, 8f, 8f, 3f, 3f);
+            topRow.Add(badge);
+            scroll.contentContainer.Add(topRow);
+            scroll.contentContainer.Add(CreateBody(topic.Summary, 4f, 14f));
+
+            // Sharp Key / Value specification table
+            var table = new VisualElement();
+            table.style.backgroundColor = _pal.CardBg;
+            SetBorder(table, 1f, _pal.Line);
+            SetRadius(table, 8f);
+            table.style.overflow = Overflow.Hidden;
+            table.style.marginBottom = 14f;
+
+            for (int i = 0; i < topic.Facts.Length; i++)
+            {
+                var tr = new VisualElement();
+                tr.style.flexDirection = FlexDirection.Row;
+                SetPadding(tr, 12f, 12f, 8f, 8f);
+                if (i > 0)
+                {
+                    tr.style.borderTopWidth = 1f;
+                    tr.style.borderTopColor = _pal.Line;
+                }
+
+                var k = new Label(topic.Facts[i].Key);
+                k.style.width = 130f;
+                k.style.flexShrink = 0f;
+                k.style.fontSize = 11.5f;
+                k.style.unityFontStyleAndWeight = FontStyle.Bold;
+                k.style.color = _pal.SubText;
+
+                var v = new Label(topic.Facts[i].Value);
+                v.style.fontSize = 11.5f;
+                v.style.color = _pal.Text;
+                v.style.whiteSpace = WhiteSpace.Normal;
+                v.style.flexShrink = 1f;
+
+                tr.Add(k);
+                tr.Add(v);
+                table.Add(tr);
+            }
+            scroll.contentContainer.Add(table);
+
+            scroll.contentContainer.Add(CreateCodeBlock(topic, marginTop: 0f, showSwitcher: true));
+
+            var actions = new VisualElement();
+            actions.style.flexDirection = FlexDirection.Row;
+            actions.style.marginTop = 12f;
+            actions.Add(CreateCompactButton("Tạo Bootstrap", CreateBootstrapInActiveScene, accentFill: true));
+            actions.Add(CreateCompactButton("Mở Debugger", FrameworkDebuggerWindow.Open));
+            actions.Add(CreateCompactButton("Mở Validator", FrameworkValidatorWindow.Open));
+            scroll.contentContainer.Add(actions);
+
+            parent.Add(split);
+        }
+
+        // ------------------------------------------------------------------
+        // STYLE 07: Cheat Sheet Accordions (Search + 8 Foldout panels)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle07_CheatSheetAccordions(VisualElement parent)
+        {
+            var top = new VisualElement();
+            top.style.flexDirection = FlexDirection.Row;
+            top.style.alignItems = Align.Center;
+            top.style.flexShrink = 0f;
+            top.style.backgroundColor = _pal.SurfaceBg;
+            top.style.borderBottomWidth = 1f;
+            top.style.borderBottomColor = _pal.Line;
+            SetPadding(top, 14f, 14f, 8f, 8f);
+
+            var search = new TextField();
+            search.label = string.Empty;
+            search.value = _cheatSearch;
+            search.tooltip = "Tìm kiếm module, từ khóa, ví dụ (vd: Duck, Save, Lease, Prewarm)...";
+            search.style.flexGrow = 1f;
+            search.style.marginRight = 8f;
+            search.RegisterValueChangedCallback(evt =>
+            {
+                _cheatSearch = evt.newValue ?? string.Empty;
+                RebuildUI();
+            });
+            top.Add(search);
+
+            Button expandAll = CreateCompactButton("Mở hết", () =>
+            {
+                for (int i = 0; i < _accordionOpen.Length; i++) _accordionOpen[i] = true;
+                RebuildUI();
+            });
+            expandAll.style.marginRight = 4f;
+            top.Add(expandAll);
+
+            top.Add(CreateCompactButton("Thu gọn", () =>
+            {
+                for (int i = 0; i < _accordionOpen.Length; i++) _accordionOpen[i] = false;
+                RebuildUI();
+            }));
+            parent.Add(top);
+
+            ScrollView scroll = CreateVerticalScroll(parent, 14f);
+            bool hasFilter = !string.IsNullOrWhiteSpace(_cheatSearch);
+            int shown = 0;
+
+            for (int i = 0; i < WelcomeStyleCatalog.Topics.Length; i++)
+            {
+                int idx = i;
+                GuideTopic t = WelcomeStyleCatalog.Topics[i];
+                if (hasFilter && !TopicMatchesSearch(t, _cheatSearch))
+                {
+                    continue;
+                }
+
+                shown++;
+                bool isOpen = hasFilter || _accordionOpen[idx];
+                var box = new VisualElement();
+                box.style.backgroundColor = _pal.CardBg;
+                SetBorder(box, 1f, isOpen ? _pal.Accent : _pal.Line);
+                SetRadius(box, 8f);
+                box.style.marginBottom = 7f;
+                box.style.overflow = Overflow.Hidden;
+
+                var headerBtn = new Button(() =>
+                {
+                    _accordionOpen[idx] = !_accordionOpen[idx];
+                    RebuildUI();
+                })
+                {
+                    text = $"{(isOpen ? "▾" : "▸")}   {t.Code}.  {t.Title}   —   {t.InitDisposeBadge}"
+                };
+                headerBtn.style.backgroundImage = StyleKeyword.None;
+                headerBtn.style.unityTextAlign = TextAnchor.MiddleLeft;
+                headerBtn.style.fontSize = 12.5f;
+                headerBtn.style.unityFontStyleAndWeight = FontStyle.Bold;
+                headerBtn.style.color = isOpen ? _pal.Accent : _pal.Text;
+                headerBtn.style.backgroundColor = Color.clear;
+                SetBorder(headerBtn, 0f, Color.clear);
+                SetPadding(headerBtn, 12f, 12f, 10f, 10f);
+                box.Add(headerBtn);
+
+                if (isOpen)
+                {
+                    var body = new VisualElement();
+                    body.style.borderTopWidth = 1f;
+                    body.style.borderTopColor = _pal.Line;
+                    SetPadding(body, 14f, 14f, 10f, 12f);
+                    body.Add(CreateBody(t.Summary, 0f, 8f));
+                    body.Add(CreateCodeBlock(t, marginTop: 4f, showSwitcher: true));
+                    box.Add(body);
+                }
+
+                scroll.contentContainer.Add(box);
+            }
+
+            if (shown == 0)
+            {
+                scroll.contentContainer.Add(CreateBody($"Không tìm thấy mục nào khớp từ khóa \"{_cheatSearch}\".", 6f, 6f));
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // STYLE 08: Stripe Split (Docs Left | Pinned Code Right)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle08_StripeSplitDocsCode(VisualElement parent)
+        {
+            var split = new VisualElement();
+            split.style.flexDirection = FlexDirection.Row;
+            split.style.flexGrow = 1f;
+
+            // Left pane: Docs (46%)
+            var leftScroll = new ScrollView(ScrollViewMode.Vertical);
+            leftScroll.style.flexGrow = 46f;
+            leftScroll.style.flexBasis = 0f;
+            leftScroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            leftScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            SetPadding(leftScroll, 20f, 20f, 16f, 16f);
+
+            // Topic chips wrap
+            var chipRow = new VisualElement();
+            chipRow.style.flexDirection = FlexDirection.Row;
+            chipRow.style.flexWrap = Wrap.Wrap;
+            chipRow.style.marginBottom = 14f;
+            for (int i = 0; i < WelcomeStyleCatalog.Topics.Length; i++)
+            {
+                int idx = i;
+                GuideTopic t = WelcomeStyleCatalog.Topics[i];
+                bool active = idx == _selectedTopic;
+                var chip = new Button(() => { _selectedTopic = idx; RebuildUI(); }) { text = t.ShortTitle };
+                chip.style.backgroundImage = StyleKeyword.None;
+                chip.style.fontSize = 11f;
+                chip.style.unityFontStyleAndWeight = active ? FontStyle.Bold : FontStyle.Normal;
+                chip.style.marginRight = 4f;
+                chip.style.marginBottom = 4f;
+                SetPadding(chip, 8f, 8f, 4f, 4f);
+                SetRadius(chip, 5f);
+                btnColor(chip, active ? WelcomeStyleCatalog.WithAlpha(_pal.Accent, 0.2f) : Color.clear,
+                    active ? _pal.Accent : _pal.SubText,
+                    active ? _pal.Accent : _pal.Line);
+                chipRow.Add(chip);
+            }
+            leftScroll.contentContainer.Add(chipRow);
+
+            GuideTopic topic = CurrentTopic();
+            leftScroll.contentContainer.Add(CreateHeading(topic.Title, 20f));
+            leftScroll.contentContainer.Add(CreateBody(topic.Summary, 6f, 14f));
+            for (int i = 0; i < topic.Bullets.Length; i++)
+            {
+                var b = new Label($"•  {topic.Bullets[i]}");
+                b.style.fontSize = 12.5f;
+                b.style.color = _pal.Text;
+                b.style.whiteSpace = WhiteSpace.Normal;
+                b.style.marginBottom = 7f;
+                leftScroll.contentContainer.Add(b);
+            }
+
+            var leftActions = new VisualElement();
+            leftActions.style.flexDirection = FlexDirection.Row;
+            leftActions.style.marginTop = 14f;
+            leftActions.Add(CreateCompactButton("+ Tạo Bootstrap", CreateBootstrapInActiveScene, accentFill: true));
+            leftActions.Add(CreateCompactButton("Debugger", FrameworkDebuggerWindow.Open));
+            leftScroll.contentContainer.Add(leftActions);
+            split.Add(leftScroll);
+
+            // Right pane: Pinned dark code viewer (54%)
+            var rightPane = new VisualElement();
+            rightPane.style.flexGrow = 54f;
+            rightPane.style.flexBasis = 0f;
+            rightPane.style.backgroundColor = _pal.CodeBg;
+            rightPane.style.borderLeftWidth = 1f;
+            rightPane.style.borderLeftColor = _pal.Line;
+            rightPane.style.flexDirection = FlexDirection.Column;
+            SetPadding(rightPane, 18f, 18f, 14f, 14f);
+
+            var codeHeader = new VisualElement();
+            codeHeader.style.flexDirection = FlexDirection.Row;
+            codeHeader.style.justifyContent = Justify.SpaceBetween;
+            codeHeader.style.alignItems = Align.Center;
+            codeHeader.style.borderBottomWidth = 1f;
+            codeHeader.style.borderBottomColor = WelcomeStyleCatalog.WithAlpha(Color.white, 0.14f);
+            codeHeader.style.paddingBottom = 8f;
+            codeHeader.style.marginBottom = 12f;
+
+            var modeTabs = new VisualElement();
+            modeTabs.style.flexDirection = FlexDirection.Row;
+            modeTabs.Add(CreateCodeModeTab("Task (C#)", 0));
+            modeTabs.Add(CreateCodeModeTab("UniTask", 1));
+            codeHeader.Add(modeTabs);
+
+            string activeCode = _codeMode == 1 ? topic.UniTaskCode : topic.TaskCode;
+            codeHeader.Add(CreateCompactButton("Copy Code", () => CopyCode(activeCode)));
+            rightPane.Add(codeHeader);
+
+            var codeScroll = new ScrollView(ScrollViewMode.Vertical);
+            codeScroll.style.flexGrow = 1f;
+            var codeLabel = new Label(WelcomeStyleCatalog.HighlightCSharp(activeCode));
+            codeLabel.enableRichText = true;
+            codeLabel.style.fontSize = 12f;
+            codeLabel.style.color = _pal.CodeText;
+            codeLabel.style.whiteSpace = WhiteSpace.Normal;
+            codeScroll.contentContainer.Add(codeLabel);
+            rightPane.Add(codeScroll);
+
+            split.Add(rightPane);
+            parent.Add(split);
+        }
+
+        // ------------------------------------------------------------------
+        // STYLE 09: Blueprint Architecture (Dotted canvas + interactive nodes)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle09_BlueprintArchitecture(VisualElement parent)
+        {
+            var canvas = new VisualElement();
+            canvas.style.flexGrow = 1f;
+            canvas.style.flexDirection = FlexDirection.Column;
+            canvas.style.justifyContent = Justify.SpaceBetween;
+            SetPadding(canvas, 20f, 20f, 18f, 18f);
+
+            Color dotColor = _pal.IsDark
+                ? WelcomeStyleCatalog.Rgb(72, 100, 134, 0.45f)
+                : WelcomeStyleCatalog.Rgb(120, 152, 188, 0.45f);
+            EnsureBlueprintTexture(_pal.CanvasBg, dotColor);
+            canvas.style.backgroundImage = new StyleBackground(_blueprintTex);
+
+            var topLabel = new Label("BLUEPRINT  •  THỨ TỰ KHỞI TẠO (TRÁI → PHẢI)  &  DISPOSE NGƯỢC (PHẢI → TRÁI)");
+            topLabel.style.fontSize = 10.5f;
+            topLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
+            topLabel.style.color = _pal.Accent;
+            canvas.Add(topLabel);
+
+            // Interactive node chain (2 tidy rows)
+            var nodesHost = new VisualElement();
+            nodesHost.style.flexDirection = FlexDirection.Column;
+            nodesHost.style.alignItems = Align.Center;
+            nodesHost.style.marginTop = 10f;
+            nodesHost.style.marginBottom = 10f;
+
+            for (int r = 0; r < 2; r++)
+            {
+                var row = new VisualElement();
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = Align.Center;
+                row.style.justifyContent = Justify.Center;
+                row.style.marginBottom = r == 0 ? 10f : 0f;
+
+                for (int c = 0; c < 4; c++)
+                {
+                    int idx = r * 4 + c;
+                    GuideTopic t = WelcomeStyleCatalog.Topics[idx];
+                    bool active = idx == _selectedTopic;
+                    Color nodeAccent = WelcomeStyleCatalog.ParseHex(t.AccentHex, _pal.Accent);
+
+                    var node = new Button(() => { _selectedTopic = idx; RebuildUI(); }) { text = $"{t.Code}  {t.ShortTitle}" };
+                    node.style.backgroundImage = StyleKeyword.None;
+                    node.style.width = 148f;
+                    node.style.fontSize = 12f;
+                    node.style.unityFontStyleAndWeight = FontStyle.Bold;
+                    SetPadding(node, 10f, 10f, 12f, 12f);
+                    SetRadius(node, 7f);
+                    btnColor(node, _pal.CardBg, active ? nodeAccent : _pal.Text, active ? nodeAccent : _pal.Line);
+                    SetBorder(node, active ? 2f : 1f, active ? nodeAccent : _pal.Line);
+                    row.Add(node);
+
+                    if (c < 3)
+                    {
+                        var arrow = new Label("→");
+                        arrow.style.fontSize = 14f;
+                        arrow.style.unityFontStyleAndWeight = FontStyle.Bold;
+                        arrow.style.color = _pal.SubText;
+                        arrow.style.marginLeft = 8f;
+                        arrow.style.marginRight = 8f;
+                        row.Add(arrow);
+                    }
+                }
+                nodesHost.Add(row);
+            }
+            canvas.Add(nodesHost);
+
+            // Bottom blueprint spec sheet
+            GuideTopic topic = CurrentTopic();
+            Color selectedAccent = WelcomeStyleCatalog.ParseHex(topic.AccentHex, _pal.Accent);
+            var sheet = new VisualElement();
+            sheet.style.backgroundColor = _pal.CardBg;
+            SetBorder(sheet, 1f, _pal.Line);
+            sheet.style.borderLeftWidth = 4f;
+            sheet.style.borderLeftColor = selectedAccent;
+            SetRadius(sheet, 8f);
+            SetPadding(sheet, 16f, 16f, 14f, 14f);
+
+            var sheetTop = new VisualElement();
+            sheetTop.style.flexDirection = FlexDirection.Row;
+            sheetTop.style.justifyContent = Justify.SpaceBetween;
+            sheetTop.style.alignItems = Align.Center;
+            sheetTop.Add(CreateHeading($"{topic.Title}  ({topic.InitDisposeBadge})", 14.5f));
+            sheetTop.Add(CreateCompactButton("Tạo Bootstrap", CreateBootstrapInActiveScene));
+            sheet.Add(sheetTop);
+
+            sheet.Add(CreateBody(topic.Summary, 4f, 10f));
+            sheet.Add(CreateCodeBlock(topic, marginTop: 0f, showSwitcher: true));
+            canvas.Add(sheet);
+
+            parent.Add(canvas);
+        }
+
+        // ------------------------------------------------------------------
+        // STYLE 10: Minimal Mono Dev (CLI breadcrumb + single accent)
+        // ------------------------------------------------------------------
+
+        private void BuildStyle10_MinimalMonoDev(VisualElement parent)
+        {
+            GuideTopic topic = CurrentTopic();
+
+            var crumb = new VisualElement();
+            crumb.style.flexDirection = FlexDirection.Row;
+            crumb.style.justifyContent = Justify.SpaceBetween;
+            crumb.style.alignItems = Align.Center;
+            crumb.style.flexShrink = 0f;
+            crumb.style.backgroundColor = _pal.SurfaceBg;
+            crumb.style.borderBottomWidth = 1f;
+            crumb.style.borderBottomColor = _pal.Line;
+            SetPadding(crumb, 14f, 14f, 8f, 8f);
+
+            var pathLbl = new Label($"zeff://framework/{topic.ShortTitle.ToLowerInvariant().Replace(" ", "-")}");
+            pathLbl.style.fontSize = 11.5f;
+            pathLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            pathLbl.style.color = _pal.Accent;
+            crumb.Add(pathLbl);
+
+            var modeLbl = new Label($"[backend: {(AsyncBackendInfo.IsUniTaskEnabled ? "unitask" : "task")}]  [v0.4.0]");
+            modeLbl.style.fontSize = 11f;
+            modeLbl.style.color = _pal.SubText;
+            crumb.Add(modeLbl);
+            parent.Add(crumb);
+
+            ScrollView scroll = CreateVerticalScroll(parent, 18f);
+
+            // Bracket index strip [1]..[8]
+            var jumpRow = new VisualElement();
+            jumpRow.style.flexDirection = FlexDirection.Row;
+            jumpRow.style.flexWrap = Wrap.Wrap;
+            jumpRow.style.marginBottom = 14f;
+            for (int i = 0; i < WelcomeStyleCatalog.Topics.Length; i++)
+            {
+                int idx = i;
+                GuideTopic t = WelcomeStyleCatalog.Topics[i];
+                bool active = idx == _selectedTopic;
+                var b = new Button(() => { _selectedTopic = idx; RebuildUI(); }) { text = $"[{i + 1}] {t.ShortTitle}" };
+                b.style.backgroundImage = StyleKeyword.None;
+                b.style.fontSize = 11f;
+                b.style.unityFontStyleAndWeight = active ? FontStyle.Bold : FontStyle.Normal;
+                b.style.marginRight = 6f;
+                b.style.marginBottom = 4f;
+                SetPadding(b, 6f, 6f, 3f, 3f);
+                SetRadius(b, 3f);
+                btnColor(b, active ? WelcomeStyleCatalog.WithAlpha(_pal.Accent, 0.16f) : Color.clear,
+                    active ? _pal.Accent : _pal.SubText,
+                    active ? _pal.Accent : _pal.Line);
+                jumpRow.Add(b);
+            }
+            scroll.contentContainer.Add(jumpRow);
+
+            var title = new Label($"# {topic.Title.ToUpperInvariant()}");
+            title.style.fontSize = 15f;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.color = _pal.Accent;
+            title.style.marginBottom = 6f;
+            scroll.contentContainer.Add(title);
+
+            scroll.contentContainer.Add(CreateBody(topic.Summary, 0f, 12f));
+
+            for (int i = 0; i < topic.Bullets.Length; i++)
+            {
+                var line = new Label($"[{i + 1}] {topic.Bullets[i]}");
+                line.style.fontSize = 11.5f;
+                line.style.color = _pal.Text;
+                line.style.whiteSpace = WhiteSpace.Normal;
+                line.style.marginBottom = 5f;
+                scroll.contentContainer.Add(line);
+            }
+
+            scroll.contentContainer.Add(CreateDivider(12f));
+
+            for (int i = 0; i < topic.Facts.Length; i++)
+            {
+                var kv = new Label($"{topic.Facts[i].Key,-16}: {topic.Facts[i].Value}");
+                kv.style.fontSize = 11f;
+                kv.style.color = _pal.SubText;
+                kv.style.marginBottom = 3f;
+                scroll.contentContainer.Add(kv);
+            }
+
+            scroll.contentContainer.Add(CreateCodeBlock(topic, marginTop: 12f, showSwitcher: true));
+        }
+
+        // ------------------------------------------------------------------
+        // Shared UI Builders
+        // ------------------------------------------------------------------
+
+        private GuideTopic CurrentTopic()
+        {
+            _selectedTopic = Mathf.Clamp(_selectedTopic, 0, WelcomeStyleCatalog.Topics.Length - 1);
+            return WelcomeStyleCatalog.Topics[_selectedTopic];
+        }
+
+        private ScrollView CreateVerticalScroll(VisualElement parent, float padding)
+        {
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexGrow = 1f;
+            scroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            SetPadding(scroll, padding, padding, padding, padding);
+            parent.Add(scroll);
+            return scroll;
+        }
+
+        private Label CreateHeading(string text, float fontSize)
         {
             var label = new Label(text);
-            label.style.fontSize = 13f;
+            label.style.fontSize = fontSize;
             label.style.unityFontStyleAndWeight = FontStyle.Bold;
-            label.style.color = color;
+            label.style.color = _pal.Text;
             label.style.whiteSpace = WhiteSpace.Normal;
-            label.style.marginBottom = 8f;
             return label;
         }
 
-        private VisualElement CreateFlowStrip(string caption, float captionWidth, Color accent, params string[] steps)
+        private Label CreateBody(string text, float marginTop, float marginBottom)
         {
-            var strip = new VisualElement();
-            strip.style.flexDirection = FlexDirection.Row;
-            strip.style.alignItems = Align.Center;
-            strip.style.flexWrap = Wrap.Wrap;
-
-            var captionLabel = new Label(caption);
-            if (captionWidth > 0f)
-            {
-                captionLabel.style.width = captionWidth;
-            }
-            captionLabel.style.fontSize = 11.5f;
-            captionLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            captionLabel.style.color = _theme.TextMuted;
-            captionLabel.style.marginRight = 8f;
-            strip.Add(captionLabel);
-
-            for (int i = 0; i < steps.Length; i++)
-            {
-                var chip = new Label(steps[i]);
-                chip.style.fontSize = 11.5f;
-                chip.style.unityFontStyleAndWeight = FontStyle.Bold;
-                chip.style.color = accent;
-                chip.style.backgroundColor = WithAlpha(accent, _theme.IsDark ? 0.15f : 0.10f);
-                SetBorder(chip, 1f, WithAlpha(accent, 0.30f));
-                SetRadius(chip, 6f);
-                SetPadding(chip, 9f, 9f, 4f, 4f);
-                SetMargin(chip, 0f, 0f, 2f, 2f);
-                strip.Add(chip);
-
-                if (i < steps.Length - 1)
-                {
-                    var arrow = new Label("→");
-                    arrow.style.fontSize = 13f;
-                    arrow.style.unityFontStyleAndWeight = FontStyle.Bold;
-                    arrow.style.color = _theme.TextMuted;
-                    SetMargin(arrow, 6f, 6f, 0f, 0f);
-                    strip.Add(arrow);
-                }
-            }
-
-            return strip;
+            var label = new Label(text);
+            label.style.fontSize = 12.5f;
+            label.style.color = _pal.SubText;
+            label.style.whiteSpace = WhiteSpace.Normal;
+            label.style.marginTop = marginTop;
+            label.style.marginBottom = marginBottom;
+            return label;
         }
 
-        private VisualElement CreateStepCard(string stepNumber, string title, Color accent, params string[] bullets)
+        private VisualElement CreateDivider(float marginBottom)
         {
-            VisualElement card = CreateCard(marginBottom: 10f);
-
-            var header = new VisualElement();
-            header.style.flexDirection = FlexDirection.Row;
-            header.style.alignItems = Align.Center;
-            header.style.marginBottom = 8f;
-
-            var badge = new VisualElement();
-            badge.style.width = 26f;
-            badge.style.height = 26f;
-            badge.style.flexShrink = 0f;
-            badge.style.alignItems = Align.Center;
-            badge.style.justifyContent = Justify.Center;
-            badge.style.backgroundColor = WithAlpha(accent, _theme.IsDark ? 0.18f : 0.13f);
-            SetBorder(badge, 1f, WithAlpha(accent, 0.35f));
-            SetRadius(badge, 7f);
-            badge.style.marginRight = 10f;
-
-            var badgeNum = new Label(stepNumber);
-            badgeNum.style.fontSize = 11f;
-            badgeNum.style.unityFontStyleAndWeight = FontStyle.Bold;
-            badgeNum.style.color = accent;
-            badgeNum.style.unityTextAlign = TextAnchor.MiddleCenter;
-            badge.Add(badgeNum);
-            header.Add(badge);
-
-            var titleLabel = new Label(title);
-            titleLabel.style.fontSize = 13.5f;
-            titleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            titleLabel.style.color = _theme.TextPrimary;
-            titleLabel.style.whiteSpace = WhiteSpace.Normal;
-            titleLabel.style.flexShrink = 1f;
-            header.Add(titleLabel);
-            card.Add(header);
-
-            for (int i = 0; i < bullets.Length; i++)
-            {
-                card.Add(CreateBulletRow(bullets[i], accent));
-            }
-
-            return card;
+            var div = new VisualElement();
+            div.style.height = 1f;
+            div.style.backgroundColor = _pal.Line;
+            div.style.marginTop = 4f;
+            div.style.marginBottom = marginBottom;
+            return div;
         }
 
-        private static VisualElement CreateTwoColumnRow(VisualElement leftCard, VisualElement rightCard)
+        private VisualElement CreateCodeBlock(GuideTopic topic, float marginTop, bool showSwitcher)
         {
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.marginBottom = 14f;
-            leftCard.style.marginRight = 10f;
-            rightCard.style.marginRight = 0f;
-            row.Add(leftCard);
-            row.Add(rightCard);
-            return row;
-        }
-
-        private VisualElement CreateInfoColumnCard(string title, Color accent, params string[] bullets)
-        {
-            VisualElement card = CreateCard(marginBottom: 0f);
-            card.style.flexBasis = 0f;
-            card.style.flexGrow = 1f;
-            card.style.borderTopWidth = 3f;
-            card.style.borderTopColor = accent;
-
-            card.Add(CreateCardHeading(title, _theme.TextPrimary));
-            for (int i = 0; i < bullets.Length; i++)
-            {
-                card.Add(CreateBulletRow(bullets[i], accent));
-            }
-
-            return card;
-        }
-
-        private VisualElement CreateBulletRow(string richText, Color bulletColor)
-        {
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.FlexStart;
-            row.style.marginBottom = 4f;
-
-            var dot = new Label("•");
-            dot.style.fontSize = 13f;
-            dot.style.unityFontStyleAndWeight = FontStyle.Bold;
-            dot.style.color = bulletColor;
-            dot.style.marginRight = 7f;
-            row.Add(dot);
-
-            var text = new Label(richText);
-            text.enableRichText = true;
-            text.style.fontSize = 12f;
-            text.style.color = _theme.TextSecondary;
-            text.style.whiteSpace = WhiteSpace.Normal;
-            text.style.flexShrink = 1f;
-            row.Add(text);
-
-            return row;
-        }
-
-        private VisualElement CreateCallout(string heading, string body, Color accent)
-        {
-            var callout = new VisualElement();
-            callout.style.backgroundColor = WithAlpha(accent, _theme.IsDark ? 0.12f : 0.08f);
-            SetBorder(callout, 1f, WithAlpha(accent, 0.28f));
-            callout.style.borderLeftWidth = 4f;
-            callout.style.borderLeftColor = accent;
-            SetRadius(callout, 8f);
-            SetPadding(callout, 14f, 14f, 11f, 11f);
-            callout.style.marginBottom = 14f;
-
-            var headLabel = new Label(heading);
-            headLabel.style.fontSize = 10.5f;
-            headLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            headLabel.style.color = accent;
-            headLabel.style.marginBottom = 3f;
-            callout.Add(headLabel);
-
-            var bodyLabel = new Label(body);
-            bodyLabel.style.fontSize = 12f;
-            bodyLabel.style.color = _theme.TextPrimary;
-            bodyLabel.style.whiteSpace = WhiteSpace.Normal;
-            callout.Add(bodyLabel);
-
-            return callout;
-        }
-
-        private VisualElement CreateCodeBlock(string title, string rawCode)
-        {
-            var container = new VisualElement();
-            container.style.backgroundColor = _theme.CodeBg;
-            SetBorder(container, 1f, _theme.CodeBorder);
-            SetRadius(container, 10f);
-            container.style.overflow = Overflow.Hidden;
-            container.style.marginTop = 2f;
-            container.style.marginBottom = 6f;
+            string code = _codeMode == 1 ? topic.UniTaskCode : topic.TaskCode;
+            var box = new VisualElement();
+            box.style.backgroundColor = _pal.CodeBg;
+            SetBorder(box, 1f, _pal.Line);
+            SetRadius(box, 7f);
+            box.style.marginTop = marginTop;
+            box.style.overflow = Overflow.Hidden;
 
             var header = new VisualElement();
             header.style.flexDirection = FlexDirection.Row;
             header.style.alignItems = Align.Center;
             header.style.justifyContent = Justify.SpaceBetween;
-            header.style.backgroundColor = _theme.CodeHeaderBg;
             header.style.borderBottomWidth = 1f;
-            header.style.borderBottomColor = _theme.CodeBorder;
-            SetPadding(header, 12f, 10f, 8f, 8f);
+            header.style.borderBottomColor = WelcomeStyleCatalog.WithAlpha(Color.white, 0.12f);
+            SetPadding(header, 10f, 10f, 5f, 5f);
 
-            var leftGroup = new VisualElement();
-            leftGroup.style.flexDirection = FlexDirection.Row;
-            leftGroup.style.alignItems = Align.Center;
-
-            leftGroup.Add(CreateTrafficDot(Rgb(239, 68, 68, 0.80f)));
-            leftGroup.Add(CreateTrafficDot(Rgb(245, 158, 11, 0.80f)));
-            leftGroup.Add(CreateTrafficDot(Rgb(34, 197, 94, 0.80f)));
-
-            var titleLabel = new Label(title);
-            titleLabel.style.fontSize = 11f;
-            titleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            titleLabel.style.color = Rgb(148, 163, 184);
-            titleLabel.style.marginLeft = 4f;
-            leftGroup.Add(titleLabel);
-            header.Add(leftGroup);
-
-            Button copyBtn = null;
-            IVisualElementScheduledItem resetCopySchedule = null;
-            copyBtn = new Button(() =>
+            var left = new VisualElement();
+            left.style.flexDirection = FlexDirection.Row;
+            if (showSwitcher)
             {
-                EditorGUIUtility.systemCopyBuffer = rawCode;
-                if (copyBtn != null)
-                {
-                    copyBtn.text = "✓ Đã copy";
-                    copyBtn.style.color = _theme.Emerald;
-                    resetCopySchedule?.Pause();
-                    resetCopySchedule = copyBtn.schedule.Execute(() =>
-                    {
-                        if (copyBtn != null)
-                        {
-                            copyBtn.text = "Copy";
-                            copyBtn.style.color = Rgb(226, 232, 240);
-                        }
-                    }).StartingIn(1600);
-                }
-            });
-            copyBtn.text = "Copy";
-            copyBtn.style.backgroundImage = StyleKeyword.None;
-            copyBtn.style.backgroundColor = Rgb(41, 50, 69);
-            copyBtn.style.color = Rgb(226, 232, 240);
-            copyBtn.style.fontSize = 11f;
-            copyBtn.style.unityFontStyleAndWeight = FontStyle.Bold;
-            SetBorder(copyBtn, 1f, Rgb(59, 71, 96));
-            SetRadius(copyBtn, 5f);
-            SetPadding(copyBtn, 10f, 10f, 3f, 3f);
-            copyBtn.RegisterCallback<MouseEnterEvent>(_ => copyBtn.style.backgroundColor = Rgb(52, 64, 88));
-            copyBtn.RegisterCallback<MouseLeaveEvent>(_ => copyBtn.style.backgroundColor = Rgb(41, 50, 69));
-            header.Add(copyBtn);
+                left.Add(CreateCodeModeTab("Task", 0));
+                left.Add(CreateCodeModeTab("UniTask", 1));
+            }
+            else
+            {
+                var lbl = new Label("C#");
+                lbl.style.fontSize = 10.5f;
+                lbl.style.color = _pal.CodeText;
+                left.Add(lbl);
+            }
+            header.Add(left);
 
-            container.Add(header);
+            header.Add(CreateCompactButton("Copy", () => CopyCode(code)));
+            box.Add(header);
 
-            var codeBody = new VisualElement();
-            SetPadding(codeBody, 14f, 14f, 12f, 12f);
-
-            var codeLabel = new Label(HighlightCSharp(rawCode));
+            var codeLabel = new Label(WelcomeStyleCatalog.HighlightCSharp(code));
             codeLabel.enableRichText = true;
             codeLabel.style.fontSize = 11.5f;
-            codeLabel.style.color = Rgb(226, 232, 240);
+            codeLabel.style.color = _pal.CodeText;
             codeLabel.style.whiteSpace = WhiteSpace.Normal;
-            codeBody.Add(codeLabel);
-
-            container.Add(codeBody);
-            return container;
+            SetPadding(codeLabel, 12f, 12f, 10f, 10f);
+            box.Add(codeLabel);
+            return box;
         }
 
-        private static VisualElement CreateTrafficDot(Color color)
+        private VisualElement CreateSimpleCodeBox(string code, string headerTitle)
         {
-            var dot = new VisualElement();
-            dot.style.width = 8f;
-            dot.style.height = 8f;
-            dot.style.backgroundColor = color;
-            SetRadius(dot, 4f);
-            dot.style.marginRight = 5f;
-            return dot;
+            var box = new VisualElement();
+            box.style.width = Length.Percent(100f);
+            box.style.backgroundColor = _pal.CodeBg;
+            SetBorder(box, 1f, _pal.Line);
+            SetRadius(box, 7f);
+            box.style.overflow = Overflow.Hidden;
+
+            var header = new VisualElement();
+            header.style.flexDirection = FlexDirection.Row;
+            header.style.justifyContent = Justify.SpaceBetween;
+            header.style.alignItems = Align.Center;
+            header.style.borderBottomWidth = 1f;
+            header.style.borderBottomColor = WelcomeStyleCatalog.WithAlpha(Color.white, 0.12f);
+            SetPadding(header, 10f, 10f, 5f, 5f);
+
+            var title = new Label(headerTitle);
+            title.style.fontSize = 10.5f;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.color = _pal.CodeText;
+            header.Add(title);
+            header.Add(CreateCompactButton("Copy", () => CopyCode(code)));
+            box.Add(header);
+
+            var codeLabel = new Label(WelcomeStyleCatalog.HighlightCSharp(code));
+            codeLabel.enableRichText = true;
+            codeLabel.style.fontSize = 11.5f;
+            codeLabel.style.color = _pal.CodeText;
+            codeLabel.style.whiteSpace = WhiteSpace.Normal;
+            SetPadding(codeLabel, 12f, 12f, 10f, 10f);
+            box.Add(codeLabel);
+            return box;
         }
 
-        private Button CreatePrimaryButton(string label, Color fillColor, Action onClick)
+        private Button CreateCodeModeTab(string text, int mode)
         {
-            Color hoverColor = Color.Lerp(fillColor, Color.white, 0.14f);
-            var btn = new Button(onClick);
-            btn.text = label;
+            bool active = _codeMode == mode;
+            var btn = new Button(() => { _codeMode = mode; RebuildUI(); }) { text = text };
             btn.style.backgroundImage = StyleKeyword.None;
-            btn.style.backgroundColor = fillColor;
-            btn.style.color = Color.white;
-            btn.style.fontSize = 12f;
-            btn.style.unityFontStyleAndWeight = FontStyle.Bold;
-            btn.style.height = 29f;
-            SetBorder(btn, 1f, WithAlpha(Color.white, 0.14f));
-            SetRadius(btn, 7f);
-            SetPadding(btn, 14f, 14f, 0f, 0f);
-            SetMargin(btn, 0f, 0f, 0f, 0f);
-            btn.RegisterCallback<MouseEnterEvent>(_ => btn.style.backgroundColor = hoverColor);
-            btn.RegisterCallback<MouseLeaveEvent>(_ => btn.style.backgroundColor = fillColor);
+            btn.style.fontSize = 10.5f;
+            btn.style.unityFontStyleAndWeight = active ? FontStyle.Bold : FontStyle.Normal;
+            btn.style.marginRight = 6f;
+            SetPadding(btn, 7f, 7f, 2f, 2f);
+            SetRadius(btn, 4f);
+            btnColor(btn,
+                active ? WelcomeStyleCatalog.WithAlpha(_pal.Accent, 0.25f) : Color.clear,
+                active ? _pal.Accent : WelcomeStyleCatalog.WithAlpha(Color.white, 0.65f),
+                Color.clear);
             return btn;
         }
 
-        private Button CreateSecondaryButton(string label, Action onClick, bool fullWidth = true)
+        private Button CreateCompactButton(string text, Action onClick, bool accentFill = false)
         {
-            var btn = new Button(onClick);
-            btn.text = label;
+            var btn = new Button(onClick) { text = text };
             btn.style.backgroundImage = StyleKeyword.None;
-            btn.style.backgroundColor = _theme.SubtleBg;
-            btn.style.color = _theme.TextPrimary;
-            btn.style.fontSize = 11.5f;
+            btn.style.fontSize = 11f;
             btn.style.unityFontStyleAndWeight = FontStyle.Bold;
-            btn.style.height = 29f;
-            if (!fullWidth)
-            {
-                SetPadding(btn, 13f, 13f, 0f, 0f);
-            }
+            SetPadding(btn, 9f, 9f, 4f, 4f);
+            SetRadius(btn, 5f);
 
-            SetBorder(btn, 1f, _theme.BorderStrong);
-            SetRadius(btn, 7f);
-            SetMargin(btn, 0f, 0f, 0f, 0f);
-            btn.RegisterCallback<MouseEnterEvent>(_ => btn.style.backgroundColor = _theme.CardHoverBg);
-            btn.RegisterCallback<MouseLeaveEvent>(_ => btn.style.backgroundColor = _theme.SubtleBg);
+            Color bg = accentFill ? _pal.Accent : WelcomeStyleCatalog.WithAlpha(_pal.Line, _pal.IsDark ? 0.35f : 0.4f);
+            Color fg = accentFill ? Color.white : _pal.Text;
+            Color border = accentFill ? _pal.Accent : _pal.Line;
+            btnColor(btn, bg, fg, border);
             return btn;
         }
 
-        // ------------------------------------------------------------------
-        // Single-Pass C# RichText Highlighter (No nested tags)
-        // ------------------------------------------------------------------
-
-        private static string HighlightCSharp(string source)
+        private Button CreatePrimaryWizardAction(string actionId)
         {
-            if (string.IsNullOrEmpty(source))
+            switch (actionId)
             {
-                return string.Empty;
+                case "create_bootstrap":
+                    return CreateCompactButton("+ Tạo FrameworkBootstrap trong Scene", CreateBootstrapInActiveScene, accentFill: true);
+                case "open_validator":
+                    return CreateCompactButton("Mở Project Validator", FrameworkValidatorWindow.Open, accentFill: true);
+                case "open_debugger":
+                    return CreateCompactButton("Mở Framework Debugger", FrameworkDebuggerWindow.Open, accentFill: true);
+                default:
+                    return CreateCompactButton("Toggle ZEFF_DISABLE_UNITASK", () =>
+                    {
+                        AsyncFlagMenuItems.ToggleDisableUniTaskFlag();
+                        ShowToast("Đã đảo cờ ZEFF_DISABLE_UNITASK trong PlayerSettings.", _pal.Warning);
+                    }, accentFill: true);
             }
-
-            const string commentColor = "#6A738C";
-            const string directiveColor = "#F472B6";
-            const string stringColor = "#86EFAC";
-            const string numberColor = "#FBBF24";
-            const string keywordColor = "#C084FC";
-            const string typeColor = "#38BDF8";
-            const string methodColor = "#93C5FD";
-
-            var sb = new StringBuilder(source.Length * 2);
-            int i = 0;
-            int len = source.Length;
-
-            while (i < len)
-            {
-                char ch = source[i];
-
-                // Line comment //
-                if (ch == '/' && i + 1 < len && source[i + 1] == '/')
-                {
-                    int start = i;
-                    while (i < len && source[i] != '\n')
-                    {
-                        i++;
-                    }
-
-                    AppendColored(sb, commentColor, source, start, i - start);
-                    continue;
-                }
-
-                // String literal "..."
-                if (ch == '"')
-                {
-                    int start = i++;
-                    while (i < len)
-                    {
-                        if (source[i] == '\\' && i + 1 < len)
-                        {
-                            i += 2;
-                            continue;
-                        }
-
-                        if (source[i] == '"')
-                        {
-                            i++;
-                            break;
-                        }
-
-                        i++;
-                    }
-
-                    AppendColored(sb, stringColor, source, start, i - start);
-                    continue;
-                }
-
-                // Preprocessor directive (#if, #else, #endif, ...)
-                if (ch == '#')
-                {
-                    int start = i++;
-                    while (i < len && char.IsLetter(source[i]))
-                    {
-                        i++;
-                    }
-
-                    AppendColored(sb, directiveColor, source, start, i - start);
-                    continue;
-                }
-
-                // Numeric literal
-                if (char.IsDigit(ch))
-                {
-                    int start = i++;
-                    while (i < len && (char.IsDigit(source[i]) || source[i] == '.' || source[i] == 'f'))
-                    {
-                        i++;
-                    }
-
-                    AppendColored(sb, numberColor, source, start, i - start);
-                    continue;
-                }
-
-                // Identifier or keyword
-                if (char.IsLetter(ch) || ch == '_')
-                {
-                    int start = i++;
-                    while (i < len && (char.IsLetterOrDigit(source[i]) || source[i] == '_'))
-                    {
-                        i++;
-                    }
-
-                    string ident = source.Substring(start, i - start);
-                    if (CSharpKeywords.Contains(ident))
-                    {
-                        AppendColored(sb, keywordColor, ident);
-                    }
-                    else if (FrameworkTypeNames.Contains(ident))
-                    {
-                        AppendColored(sb, typeColor, ident);
-                    }
-                    else if (i < len && (source[i] == '(' || source[i] == '<'))
-                    {
-                        AppendColored(sb, methodColor, ident);
-                    }
-                    else
-                    {
-                        sb.Append(ident);
-                    }
-
-                    continue;
-                }
-
-                sb.Append(ch);
-                i++;
-            }
-
-            return sb.ToString();
         }
 
-        private static void AppendColored(StringBuilder sb, string hex, string text)
+        private void CopyCode(string code)
         {
-            sb.Append("<color=").Append(hex).Append('>').Append(text).Append("</color>");
+            EditorGUIUtility.systemCopyBuffer = code;
+            ShowToast("Đã sao chép code vào clipboard!", _pal.Positive);
         }
 
-        private static void AppendColored(StringBuilder sb, string hex, string source, int start, int length)
+        private static bool TopicMatchesSearch(GuideTopic topic, string query)
         {
-            sb.Append("<color=").Append(hex).Append('>').Append(source, start, length).Append("</color>");
+            if (string.IsNullOrWhiteSpace(query)) return true;
+            if (topic.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (topic.ShortTitle.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (topic.Summary.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (topic.TaskCode.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (topic.UniTaskCode.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            for (int i = 0; i < topic.Bullets.Length; i++)
+            {
+                if (topic.Bullets[i].IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+
+        private void EnsureBlueprintTexture(Color bg, Color dot)
+        {
+            if (_blueprintTex != null && ColorEquals(_blueprintTexBg, bg) && ColorEquals(_blueprintTexDot, dot))
+            {
+                return;
+            }
+
+            ReleaseBlueprintTexture();
+            _blueprintTexBg = bg;
+            _blueprintTexDot = dot;
+            _blueprintTex = WelcomeStyleCatalog.CreateBlueprintDotTexture(bg, dot);
+        }
+
+        private static bool ColorEquals(Color a, Color b)
+        {
+            return Mathf.Approximately(a.r, b.r) && Mathf.Approximately(a.g, b.g)
+                && Mathf.Approximately(a.b, b.b) && Mathf.Approximately(a.a, b.a);
         }
 
         // ------------------------------------------------------------------
@@ -1554,7 +1766,7 @@ sfx.Stop();";
             {
                 Selection.activeGameObject = existing.gameObject;
                 EditorGUIUtility.PingObject(existing.gameObject);
-                ShowToast($"Đã tìm thấy FrameworkBootstrap có sẵn ('{existing.gameObject.name}').", _theme.Sky);
+                ShowToast($"Đã tìm thấy FrameworkBootstrap có sẵn ('{existing.gameObject.name}').", _pal.Accent);
                 return;
             }
 
@@ -1563,7 +1775,7 @@ sfx.Stop();";
             go.AddComponent<FrameworkBootstrap>();
             Selection.activeGameObject = go;
             EditorGUIUtility.PingObject(go);
-            ShowToast("Đã tạo mới GameObject 'FrameworkBootstrap' trong scene hiện tại.", _theme.Emerald);
+            ShowToast("Đã tạo mới GameObject 'FrameworkBootstrap' trong scene hiện tại.", _pal.Positive);
         }
 
         private void OpenHandoffDocument()
@@ -1583,23 +1795,20 @@ sfx.Stop();";
             if (File.Exists(fullPath))
             {
                 EditorUtility.OpenWithDefaultApp(fullPath);
-                ShowToast("Đã mở tài liệu bàn giao docs/FRAMEWORK_HANDOFF.md.", _theme.Sky);
+                ShowToast("Đã mở tài liệu bàn giao docs/FRAMEWORK_HANDOFF.md.", _pal.Accent);
             }
             else
             {
-                ShowToast($"Không tìm thấy file handoff tại '{packageRelativePath}'.", _theme.Amber);
+                ShowToast($"Không tìm thấy file handoff tại '{packageRelativePath}'.", _pal.Warning);
                 Debug.LogWarning($"[Zeff.Editor] Không tìm thấy file handoff tại '{packageRelativePath}'.");
             }
         }
 
-        private static Color Rgb(int r, int g, int b, float a = 1f)
+        private static void btnColor(Button btn, Color bg, Color fg, Color border)
         {
-            return new Color(r / 255f, g / 255f, b / 255f, a);
-        }
-
-        private static Color WithAlpha(Color color, float alpha)
-        {
-            return new Color(color.r, color.g, color.b, alpha);
+            btn.style.backgroundColor = bg;
+            btn.style.color = fg;
+            SetBorder(btn, 1f, border);
         }
 
         private static void SetPadding(VisualElement el, float left, float right, float top, float bottom)
@@ -1608,14 +1817,6 @@ sfx.Stop();";
             el.style.paddingRight = right;
             el.style.paddingTop = top;
             el.style.paddingBottom = bottom;
-        }
-
-        private static void SetMargin(VisualElement el, float left, float right, float top, float bottom)
-        {
-            el.style.marginLeft = left;
-            el.style.marginRight = right;
-            el.style.marginTop = top;
-            el.style.marginBottom = bottom;
         }
 
         private static void SetBorder(VisualElement el, float width, Color color)
@@ -1650,174 +1851,6 @@ sfx.Stop();";
                 }
 
                 return hash.ToString("X8");
-            }
-        }
-
-        // ------------------------------------------------------------------
-        // Theme & Nav State Structures
-        // ------------------------------------------------------------------
-
-        private sealed class NavButtonView
-        {
-            public readonly Button Button;
-            public readonly VisualElement NumberBadge;
-            public readonly Label NumberLabel;
-            public readonly Label TitleLabel;
-            public readonly Color Accent;
-            public bool IsActive;
-            public bool IsHovered;
-
-            public NavButtonView(
-                Button button,
-                VisualElement numberBadge,
-                Label numberLabel,
-                Label titleLabel,
-                Color accent)
-            {
-                Button = button;
-                NumberBadge = numberBadge;
-                NumberLabel = numberLabel;
-                TitleLabel = titleLabel;
-                Accent = accent;
-            }
-        }
-
-        private readonly struct ThemePalette
-        {
-            public readonly bool IsDark;
-            public readonly Color CanvasBg;
-            public readonly Color SidebarBg;
-            public readonly Color CardBg;
-            public readonly Color CardHoverBg;
-            public readonly Color SubtleBg;
-            public readonly Color FooterBg;
-            public readonly Color Border;
-            public readonly Color BorderStrong;
-            public readonly Color TextPrimary;
-            public readonly Color TextSecondary;
-            public readonly Color TextMuted;
-            public readonly Color CodeBg;
-            public readonly Color CodeHeaderBg;
-            public readonly Color CodeBorder;
-            public readonly Color Indigo;
-            public readonly Color Sky;
-            public readonly Color Emerald;
-            public readonly Color Amber;
-            public readonly Color Violet;
-
-            private ThemePalette(
-                bool isDark,
-                Color canvasBg,
-                Color sidebarBg,
-                Color cardBg,
-                Color cardHoverBg,
-                Color subtleBg,
-                Color footerBg,
-                Color border,
-                Color borderStrong,
-                Color textPrimary,
-                Color textSecondary,
-                Color textMuted,
-                Color codeBg,
-                Color codeHeaderBg,
-                Color codeBorder,
-                Color indigo,
-                Color sky,
-                Color emerald,
-                Color amber,
-                Color violet)
-            {
-                IsDark = isDark;
-                CanvasBg = canvasBg;
-                SidebarBg = sidebarBg;
-                CardBg = cardBg;
-                CardHoverBg = cardHoverBg;
-                SubtleBg = subtleBg;
-                FooterBg = footerBg;
-                Border = border;
-                BorderStrong = borderStrong;
-                TextPrimary = textPrimary;
-                TextSecondary = textSecondary;
-                TextMuted = textMuted;
-                CodeBg = codeBg;
-                CodeHeaderBg = codeHeaderBg;
-                CodeBorder = codeBorder;
-                Indigo = indigo;
-                Sky = sky;
-                Emerald = emerald;
-                Amber = amber;
-                Violet = violet;
-            }
-
-            public static ThemePalette Current()
-            {
-                if (EditorGUIUtility.isProSkin)
-                {
-                    return new ThemePalette(
-                        isDark: true,
-                        canvasBg: Rgb(22, 24, 30),
-                        sidebarBg: Rgb(28, 31, 39),
-                        cardBg: Rgb(34, 38, 48),
-                        cardHoverBg: Rgb(42, 47, 60),
-                        subtleBg: Rgb(41, 46, 59),
-                        footerBg: Rgb(26, 29, 36),
-                        border: Rgb(50, 56, 71),
-                        borderStrong: Rgb(68, 76, 96),
-                        textPrimary: Rgb(241, 245, 249),
-                        textSecondary: Rgb(196, 204, 217),
-                        textMuted: Rgb(139, 149, 168),
-                        codeBg: Rgb(17, 20, 27),
-                        codeHeaderBg: Rgb(24, 29, 39),
-                        codeBorder: Rgb(43, 49, 64),
-                        indigo: Rgb(99, 102, 241),
-                        sky: Rgb(56, 189, 248),
-                        emerald: Rgb(52, 211, 153),
-                        amber: Rgb(245, 158, 11),
-                        violet: Rgb(167, 139, 250));
-                }
-
-                return new ThemePalette(
-                    isDark: false,
-                    canvasBg: Rgb(246, 248, 251),
-                    sidebarBg: Rgb(237, 241, 247),
-                    cardBg: Rgb(255, 255, 255),
-                    cardHoverBg: Rgb(241, 245, 252),
-                    subtleBg: Rgb(232, 238, 247),
-                    footerBg: Rgb(238, 242, 247),
-                    border: Rgb(216, 223, 234),
-                    borderStrong: Rgb(190, 201, 218),
-                    textPrimary: Rgb(17, 24, 39),
-                    textSecondary: Rgb(55, 65, 81),
-                    textMuted: Rgb(100, 116, 139),
-                    codeBg: Rgb(24, 29, 41),
-                    codeHeaderBg: Rgb(33, 40, 56),
-                    codeBorder: Rgb(50, 59, 79),
-                    indigo: Rgb(79, 70, 229),
-                    sky: Rgb(2, 132, 199),
-                    emerald: Rgb(5, 150, 105),
-                    amber: Rgb(217, 119, 6),
-                    violet: Rgb(124, 58, 237));
-            }
-
-            public Color AccentForTab(int index)
-            {
-                switch (index)
-                {
-                    case 0: return Indigo;
-                    case 1: return Sky;
-                    case 2: return Emerald;
-                    case 3: return Amber;
-                    case 4: return Rgb(236, 72, 153);
-                    case 5: return Rgb(20, 184, 166);
-                    case 6: return Rgb(249, 115, 22);
-                    case 7: return Violet;
-                    default: return Indigo;
-                }
-            }
-
-            public string Hex(Color color)
-            {
-                return "#" + ColorUtility.ToHtmlStringRGB(color);
             }
         }
     }
