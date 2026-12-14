@@ -167,6 +167,7 @@ sfxHandle.Stop(); // Dừng sớm (tự giải phóng clip lease & trả AudioSo
 - **Đã kiểm tra biên dịch thực tế trên Unity Editor (phản hồi người dùng)**:
   - Toàn bộ `Runtime/`, `Editor/`, `Samples~/` biên dịch sạch (0 lỗi).
   - Phát hiện và đã sửa toàn bộ 12 vị trí `new AudioClip { name = ... }` (`CS1729`) trong `Tests/Runtime/` (`AddressablesAssetLoaderTests.cs`, `AudioTests.cs`, `UniTaskIntegrationTests.cs`) sang `TestAssetFactory.CreateAudioClip(...)` dùng `AudioClip.Create(name, 1, 1, 44100, false)`.
+  - Phát hiện cài package qua Git URL (`Library/PackageCache` immutable) bị trống do thiếu file `.meta`; đã tạo và commit đầy đủ 66 file `.meta` (`fileFormatVersion: 2`, GUID 32-hex duy nhất) cho mọi thư mục và file (trừ dotfile và `Samples~/`).
 
 ### 6.2. Cách kiểm tra thực tế trong Unity Editor (phần CHƯA kiểm tra vì môi trường không có Unity Editor)
 1. Cài package vào một Unity project (Unity 2022.3 LTS hoặc Unity 6) qua **Package Manager -> Add package from disk...** (chọn `package.json`) hoặc Git URL.

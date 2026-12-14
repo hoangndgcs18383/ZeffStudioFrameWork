@@ -13,4 +13,5 @@ Hướng dẫn làm việc trong repo `ZeffStudioFrameWork` (Unity UPM Package: 
 - Không dùng Singleton global cho các runtime service. Khởi tạo và dọn dẹp tường minh qua `FrameworkServices` / `FrameworkBootstrap`.
 - Giữ rõ quyền sở hữu tài nguyên: mọi đường load/instantiate Addressables phải trả về lease (`AssetLease<T>` / `InstanceLease`) và có đường release tương ứng.
 - Chỉ thêm code vào `Runtime/Common/` khi nhiều module cùng dùng; tránh lớp gom chung kiểu `GameUtils`, `GlobalManager`, `Helper`.
+- Mọi file và thư mục ngoài dotfile (`.gitignore`, `.git`) và thư mục kết thúc bằng `~` (`Samples~/`) **bắt buộc** phải có file `.meta` (`fileFormatVersion: 2`, GUID 32 ký tự hex duy nhất) được commit cùng repo, vì Unity mount Git UPM package ở chế độ immutable (`Library/PackageCache`) và sẽ bỏ qua mọi asset thiếu `.meta`.
 - Cập nhật `docs/FRAMEWORK_HANDOFF.md` ngay khi thay đổi thiết kế, thêm module hoặc xác nhận kết quả test trong Unity Editor.
