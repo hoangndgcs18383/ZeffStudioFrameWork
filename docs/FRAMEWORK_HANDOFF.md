@@ -384,7 +384,8 @@ services.Diagnostics.Toggle();
 
 ### 6.1. Đã kiểm tra trong môi trường hiện tại (Linux VM không có Unity Editor)
 - **Kiểm tra JSON (`json.load`)**: `26/26` file (`package.json` và `25` file `.asmdef`) hợp lệ 100%.
-- **Kiểm tra `.meta` UPM**: `181` file `.meta` hợp lệ với `181` GUID 32-hex duy nhất (`0` thiếu, `0` thừa, `0` sai định dạng, `0` trùng).
+- **Kiểm tra `.meta` UPM**: `183` file `.meta` hợp lệ với `183` GUID 32-hex duy nhất (`0` thiếu, `0` thừa, `0` sai định dạng, `0` trùng) — bao gồm `AGENTS.md.meta`, `CLAUDE.md.meta`, `GEMINI.md.meta`.
+- **Sửa lỗi biên dịch Unity 6 (`CS1739`)**: Đổi named parameter trong `Runtime/Networking/UnityWebRequestTransport.cs` từ `new DownloadHandlerTexture(nonReadable: false)` sang `new DownloadHandlerTexture(readable: false)` (khớp chữ ký thật `DownloadHandlerTexture(bool readable)` của Unity và giữ mặc định không giữ bản sao CPU dư cho texture hiển thị). Đã đối chiếu toàn bộ named arguments gọi Unity / Addressables / BCL API khác trong `Runtime/` & `Editor/` (`mipChain`, `worldPositionStays`, `activateOnLoad`, `autoReleaseHandle`, `callback`, `ignoreMetadataErrors`).
 - **Biên dịch C# 9.0 nghiêm ngặt (`TreatWarningsAsErrors=true`, `.NET SDK 8`) + chạy bộ unit test (dùng Unity/Addressables/UniTask stubs)** trên cả 3 cấu hình cờ:
   1. **Mode A (`Task only`, không `ZEFF_UNITASK`, không `UNITY_EDITOR`)**: Biên dịch sạch 0 warning/0 error — **51/51 test PASS**.
   2. **Mode B (`ZEFF_UNITASK;UNITY_EDITOR`)**: Biên dịch sạch 0 warning/0 error (gồm toàn bộ `Runtime/`, `Runtime/UniTask/`, `Editor/`, `Samples~/`, `Tests/`) — **57/57 test PASS** (bao gồm `UniTaskIntegrationTests`, `UniTaskBatch1Tests`..`UniTaskBatch6Tests`).

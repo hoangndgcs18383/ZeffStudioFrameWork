@@ -48,7 +48,8 @@ namespace ZeffStudio.Framework.Networking
 
             if (expectTexture)
             {
-                webRequest.downloadHandler = new DownloadHandlerTexture(nonReadable: false);
+                // DownloadHandlerTexture(bool readable): keep readable: false to avoid an extra CPU copy for display textures.
+                webRequest.downloadHandler = new DownloadHandlerTexture(readable: false);
             }
             else
             {
