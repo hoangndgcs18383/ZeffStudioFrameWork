@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -34,12 +35,17 @@ namespace ZeffStudio.Framework.Audio
         private ChannelState _fadingOutChannel;
 
         private CancellationTokenSource _inFlightLoadCts;
+        private readonly List<DuckEntry> _duckLeases = new List<DuckEntry>();
+        private float _currentDuckMultiplier = 1f;
+        private float _targetDuckMultiplier = 1f;
+        private float _duckFadeSpeed;
         private bool _isPaused;
         private bool _isDisposed;
 
         public bool IsPlaying => !_isDisposed && _activeChannel.Source.IsPlaying;
         public bool IsPaused => _isPaused;
         public bool IsCrossfading => _fadingOutChannel.IsFadingOut;
+        public float CurrentDuckMultiplier => _currentDuckMultiplier;
         public string CurrentClipName => _activeChannel.ClipName;
         public int ActiveClipLeaseCount =>
             (_channelA.ClipLease != null && !_channelA.ClipLease.IsReleased ? 1 : 0) +
@@ -254,11 +260,58 @@ namespace ZeffStudio.Framework.Audio
         }
 
         /// <summary>
-        /// Advances music fade-in and fade-out transitions. Called each frame from <c>AudioService.Tick</c>.
+        /// Acquires an idempotent ducking lease that smoothly lowers BGM volume while active
+        /// (for example during dialogue or critical alerts). Releasing all active duck leases
+        /// restores BGM volume smoothly back to 1.0.
+        /// </summary>
+        public MusicDuckLease AcquireDuckLease(float duckScale = 0.3f, float fadeSeconds = 0.15f)
+        {
+            if (_isDisposed)
+            {
+                return new MusicDuckLease(null);
+            }
+
+            DuckEntry entry = null;
+            var lease = new MusicDuckLease(() => ReleaseDuckEntry(entry, fadeSeconds));
+            entry = new DuckEntry(Mathf.Clamp01(duckScale), fadeSeconds);
+            _duckLeases.Add(entry);
+            RecalculateDuckTarget(fadeSeconds);
+            return lease;
+        }
+
+        /// <summary>
+        /// Advances music fade-in, fade-out, and ducking transitions. Called each frame from <c>AudioService.Tick</c>.
         /// </summary>
         public void Tick(float unscaledDeltaTime)
         {
-            if (_isDisposed || _isPaused || unscaledDeltaTime <= 0f)
+            if (_isDisposed || unscaledDeltaTime <= 0f)
+            {
+                return;
+            }
+
+            if (!Mathf.Approximately(_currentDuckMultiplier, _targetDuckMultiplier))
+            {
+                if (_duckFadeSpeed <= 0f)
+                {
+                    _currentDuckMultiplier = _targetDuckMultiplier;
+                }
+                else
+                {
+                    float step = _duckFadeSpeed * unscaledDeltaTime;
+                    if (_currentDuckMultiplier < _targetDuckMultiplier)
+                    {
+                        _currentDuckMultiplier = Mathf.Min(_targetDuckMultiplier, _currentDuckMultiplier + step);
+                    }
+                    else
+                    {
+                        _currentDuckMultiplier = Mathf.Max(_targetDuckMultiplier, _currentDuckMultiplier - step);
+                    }
+                }
+
+                RefreshChannelVolumes();
+            }
+
+            if (_isPaused)
             {
                 return;
             }
@@ -276,6 +329,9 @@ namespace ZeffStudio.Framework.Audio
 
             _isDisposed = true;
             _volumeController.VolumeChanged -= RefreshChannelVolumes;
+            _duckLeases.Clear();
+            _currentDuckMultiplier = 1f;
+            _targetDuckMultiplier = 1f;
             CancelInFlightLoad();
             StopAndReleaseChannel(_activeChannel);
             StopAndReleaseChannel(_fadingOutChannel);
@@ -365,7 +421,85 @@ namespace ZeffStudio.Framework.Audio
                 return;
             }
 
-            channel.Source.Volume = channel.BaseVolume * channel.FadeWeight * _volumeController.MusicSourceScale;
+            channel.Source.Volume =
+                channel.BaseVolume
+                * channel.FadeWeight
+                * _currentDuckMultiplier
+                * _volumeController.MusicSourceScale;
+        }
+
+        private void ReleaseDuckEntry(DuckEntry entry, float fadeSeconds)
+        {
+            if (entry != null && _duckLeases.Remove(entry))
+            {
+                RecalculateDuckTarget(fadeSeconds);
+            }
+        }
+
+        private void RecalculateDuckTarget(float fadeSeconds)
+        {
+            float target = 1f;
+            for (int i = 0; i < _duckLeases.Count; i++)
+            {
+                if (_duckLeases[i].Scale < target)
+                {
+                    target = _duckLeases[i].Scale;
+                }
+            }
+
+            _targetDuckMultiplier = target;
+            if (fadeSeconds <= 0f)
+            {
+                _duckFadeSpeed = 0f;
+                _currentDuckMultiplier = target;
+                RefreshChannelVolumes();
+            }
+            else
+            {
+                float distance = Mathf.Abs(_currentDuckMultiplier - target);
+                _duckFadeSpeed = distance / fadeSeconds;
+            }
+        }
+
+        public sealed class MusicDuckLease : IDisposable
+        {
+            private Action _release;
+            private bool _isReleased;
+
+            public bool IsReleased => _isReleased;
+
+            internal MusicDuckLease(Action release)
+            {
+                _release = release;
+                _isReleased = release == null;
+            }
+
+            public void Release()
+            {
+                if (_isReleased)
+                {
+                    return;
+                }
+
+                _isReleased = true;
+                Action release = _release;
+                _release = null;
+                release?.Invoke();
+            }
+
+            public void Dispose() => Release();
+        }
+
+        private sealed class DuckEntry
+        {
+            public readonly float Scale;
+            public readonly float FadeSeconds;
+
+            public DuckEntry(float scale, float fadeSeconds)
+            {
+                Scale = scale;
+                FadeSeconds = fadeSeconds;
+            }
         }
 
         private static void StopAndReleaseChannel(ChannelState channel)

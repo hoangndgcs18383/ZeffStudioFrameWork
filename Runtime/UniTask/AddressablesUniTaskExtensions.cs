@@ -104,6 +104,52 @@ namespace ZeffStudio.Framework.UniTaskIntegration
             return utcs.Task;
         }
 
+        public static UniTask<AssetGroupLease<T>> LoadAssetsByLabelUniTaskAsync<T>(
+            this AddressablesAssetLoader loader,
+            object labelOrKey,
+            CancellationToken cancellationToken = default) where T : UnityEngine.Object
+        {
+            if (loader == null)
+            {
+                throw new ArgumentNullException(nameof(loader));
+            }
+
+            PendingAddressablesOperation<AssetGroupLease<T>> pending =
+                loader.BeginLoadAssetsByLabel<T>(labelOrKey, cancellationToken);
+            return ToUniTask(pending, cancellationToken);
+        }
+
+        public static UniTask<long> GetDownloadSizeUniTaskAsync(
+            this AddressablesAssetLoader loader,
+            object key,
+            CancellationToken cancellationToken = default)
+        {
+            if (loader == null)
+            {
+                throw new ArgumentNullException(nameof(loader));
+            }
+
+            PendingAddressablesOperation<long> pending = loader.BeginGetDownloadSize(key, cancellationToken);
+            return ToUniTask(pending, cancellationToken);
+        }
+
+        public static UniTask<bool> DownloadDependenciesUniTaskAsync(
+            this AddressablesAssetLoader loader,
+            object key,
+            IProgress<float> progress = null,
+            int maxRetries = 0,
+            CancellationToken cancellationToken = default)
+        {
+            if (loader == null)
+            {
+                throw new ArgumentNullException(nameof(loader));
+            }
+
+            PendingAddressablesOperation<bool> pending =
+                loader.BeginDownloadDependencies(key, progress, maxRetries, cancellationToken);
+            return ToUniTask(pending, cancellationToken);
+        }
+
         private static UniTask<TResult> ToUniTask<TResult>(
             PendingAddressablesOperation<TResult> pending,
             CancellationToken cancellationToken)

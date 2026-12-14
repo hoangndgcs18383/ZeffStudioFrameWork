@@ -187,6 +187,44 @@ namespace ZeffStudio.Framework.Pooling
             _innerPool.Prewarm(count);
         }
 
+        /// <summary>
+        /// Loads the Addressables prefab once, then prewarms idle instances across frames to avoid spikes.
+        /// </summary>
+        public async Task PrewarmSpreadAsync(
+            int totalCount,
+            int instancesPerFrame = 2,
+            Func<CancellationToken, Task> yieldNextFrame = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (totalCount <= 0)
+            {
+                return;
+            }
+
+            await EnsurePrefabLoadedAsync(cancellationToken).ConfigureAwait(false);
+            ThrowIfDisposed();
+
+            int batchSize = Math.Max(1, instancesPerFrame);
+            int target = MaxSize > 0 ? Math.Min(totalCount, MaxSize) : totalCount;
+            while (IdleCount < target && !_isDisposed)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int nextTarget = Math.Min(target, IdleCount + batchSize);
+                _innerPool.Prewarm(nextTarget);
+                if (IdleCount < target)
+                {
+                    if (yieldNextFrame != null)
+                    {
+                        await yieldNextFrame(cancellationToken);
+                    }
+                    else
+                    {
+                        await Task.Yield();
+                    }
+                }
+            }
+        }
+
         public async Task<T> RentAsync(Transform parent = null, CancellationToken cancellationToken = default)
         {
             await EnsurePrefabLoadedAsync(cancellationToken).ConfigureAwait(false);

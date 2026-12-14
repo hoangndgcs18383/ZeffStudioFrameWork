@@ -1,8 +1,8 @@
 {
   "name": "com.zeffstudio.framework",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "Zeff Studio Framework",
-  "description": "Shared Unity framework providing explicit-ownership Addressables, Pooling, Music/SFX Audio, Typed EventBus, Atomic Versioned Save, SceneFlow, and Layered UI management with optional UniTask support.",
+  "description": "Shared Unity framework providing explicit-ownership Addressables (with label loading and downloads), Pooling (spread prewarm & VFX auto-return), Music/SFX Audio (ducking, voice limits & cooldown), Messaging, Atomic Versioned Save, SceneFlow, Layered UI, Time/Pause Leases & Timers, and Async StateMachine with optional UniTask support.",
   "unity": "2022.3",
   "license": "MIT",
   "keywords": [
@@ -15,6 +15,8 @@
     "save",
     "sceneflow",
     "ui",
+    "time",
+    "statemachine",
     "unitask"
   ],
   "dependencies": {

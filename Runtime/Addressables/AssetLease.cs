@@ -6,7 +6,8 @@ namespace ZeffStudio.Framework.Addressables
     public enum AddressablesLeaseKind
     {
         Asset = 0,
-        Instance = 1
+        Instance = 1,
+        AssetGroup = 2
     }
 
     /// <summary>
@@ -188,6 +189,65 @@ namespace ZeffStudio.Framework.Addressables
                 AddressablesLeaseKind.Instance,
                 KeyDescription,
                 nameof(GameObject),
+                IsValid);
+        }
+    }
+
+    /// <summary>
+    /// Explicit ownership token for a group of Addressables assets loaded by label or multi-key.
+    /// Callers MUST retain this lease while using any asset in <see cref="Assets"/> and call
+    /// <see cref="Release"/> (or <see cref="Dispose"/>) when finished.
+    /// </summary>
+    public sealed class AssetGroupLease<T> : IDisposable, ITrackedLease where T : UnityEngine.Object
+    {
+        private System.Collections.Generic.IReadOnlyList<T> _assets;
+        private Action<AssetGroupLease<T>> _releaseCallback;
+        private bool _isReleased;
+
+        public int LeaseId { get; }
+        public string KeyDescription { get; }
+        public bool IsReleased => _isReleased;
+        public bool IsValid => !_isReleased && _assets != null;
+        public System.Collections.Generic.IReadOnlyList<T> Assets => _isReleased ? System.Array.Empty<T>() : _assets;
+
+        internal AssetGroupLease(
+            int leaseId,
+            string keyDescription,
+            System.Collections.Generic.IReadOnlyList<T> assets,
+            Action<AssetGroupLease<T>> releaseCallback)
+        {
+            LeaseId = leaseId;
+            KeyDescription = keyDescription ?? "<unknown>";
+            _assets = assets ?? System.Array.Empty<T>();
+            _releaseCallback = releaseCallback;
+        }
+
+        public void Release()
+        {
+            if (_isReleased)
+            {
+                return;
+            }
+
+            _isReleased = true;
+            _assets = null;
+
+            Action<AssetGroupLease<T>> callback = _releaseCallback;
+            _releaseCallback = null;
+            callback?.Invoke(this);
+        }
+
+        public void Dispose() => Release();
+
+        void ITrackedLease.ReleaseFromOwner() => Release();
+
+        AddressablesLeaseDebugInfo ITrackedLease.GetDebugInfo()
+        {
+            return new AddressablesLeaseDebugInfo(
+                LeaseId,
+                AddressablesLeaseKind.AssetGroup,
+                KeyDescription,
+                $"IList<{typeof(T).Name}>",
                 IsValid);
         }
     }

@@ -49,6 +49,39 @@ namespace ZeffStudio.Framework.UniTaskIntegration
             return pool.Rent(parent);
         }
 
+        public static async UniTask PrewarmSpreadUniTaskAsync<T>(
+            this AddressablesPrefabPool<T> pool,
+            int totalCount,
+            int instancesPerFrame = 2,
+            Func<CancellationToken, UniTask> yieldNextFrame = null,
+            CancellationToken cancellationToken = default) where T : class
+        {
+            if (pool == null)
+            {
+                throw new ArgumentNullException(nameof(pool));
+            }
+
+            if (totalCount <= 0)
+            {
+                return;
+            }
+
+            await pool.EnsurePrefabLoadedUniTaskAsync(cancellationToken);
+
+            int batchSize = Math.Max(1, instancesPerFrame);
+            int target = pool.MaxSize > 0 ? Math.Min(totalCount, pool.MaxSize) : totalCount;
+            while (pool.IdleCount < target && !pool.IsDisposed)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int nextTarget = Math.Min(target, pool.IdleCount + batchSize);
+                pool.PrewarmLoaded(nextTarget);
+                if (pool.IdleCount < target && yieldNextFrame != null)
+                {
+                    await yieldNextFrame(cancellationToken);
+                }
+            }
+        }
+
         public static async UniTask<T> RentUniTaskAsync<T>(
             this AddressablesPrefabPool<T> pool,
             Vector3 position,

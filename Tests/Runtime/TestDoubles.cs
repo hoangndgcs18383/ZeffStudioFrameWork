@@ -100,14 +100,74 @@ namespace ZeffStudio.Framework.Tests
         }
     }
 
+    public sealed class FakeDownloadDependenciesOperation : IDownloadDependenciesOperation
+    {
+        private readonly List<Action<IDownloadDependenciesOperation>> _callbacks = new List<Action<IDownloadDependenciesOperation>>();
+        private readonly Action _onReleased;
+
+        public object Key { get; }
+        public float PercentComplete { get; set; }
+        public bool IsDone { get; private set; }
+        public bool IsValid { get; private set; } = true;
+        public bool Succeeded { get; private set; }
+        public Exception OperationException { get; private set; }
+        public int ReleaseCallCount { get; private set; }
+
+        public FakeDownloadDependenciesOperation(object key, Action onReleased = null)
+        {
+            Key = key;
+            _onReleased = onReleased;
+        }
+
+        public void OnCompleted(Action<IDownloadDependenciesOperation> callback)
+        {
+            if (callback == null) return;
+            if (IsDone) callback(this);
+            else _callbacks.Add(callback);
+        }
+
+        public void CompleteSuccess()
+        {
+            if (IsDone) return;
+            IsDone = true;
+            Succeeded = true;
+            PercentComplete = 1f;
+            Flush();
+        }
+
+        public void CompleteFailure(Exception error = null)
+        {
+            if (IsDone) return;
+            IsDone = true;
+            Succeeded = false;
+            OperationException = error ?? new InvalidOperationException($"Simulated download error for '{Key}'.");
+            Flush();
+        }
+
+        public void Release()
+        {
+            ReleaseCallCount++;
+            IsValid = false;
+            _onReleased?.Invoke();
+        }
+
+        private void Flush()
+        {
+            var snap = new List<Action<IDownloadDependenciesOperation>>(_callbacks);
+            _callbacks.Clear();
+            for (int i = 0; i < snap.Count; i++) snap[i](this);
+        }
+    }
+
     /// <summary>
     /// Deterministic <see cref="IAddressablesBackend"/> that tracks reference counts per key
     /// and lets tests control async timing explicitly.
     /// </summary>
-    public sealed class FakeAddressablesBackend : IAddressablesBackend
+    public sealed class FakeAddressablesBackend : IAddressablesBackend, IAddressablesExtendedBackend
     {
         private readonly Dictionary<object, int> _refCounts = new Dictionary<object, int>();
         public readonly List<object> CreatedOperations = new List<object>();
+        public readonly List<FakeDownloadDependenciesOperation> DownloadOperations = new List<FakeDownloadDependenciesOperation>();
         public Action<object> OnKeyReleasedEvent;
         public Func<object, object> SyncResultProvider;
 
@@ -156,6 +216,28 @@ namespace ZeffStudio.Framework.Tests
                 }
             }
 
+            return op;
+        }
+
+        public IAddressablesOperation<IList<T>> LoadAssetsAsync<T>(object key) where T : UnityEngine.Object
+        {
+            IncrementRef(key);
+            var op = new FakeAddressablesOperation<IList<T>>(key, () => DecrementRef(key));
+            CreatedOperations.Add(op);
+            return op;
+        }
+
+        public IAddressablesOperation<long> GetDownloadSizeAsync(object key)
+        {
+            var op = new FakeAddressablesOperation<long>(key);
+            CreatedOperations.Add(op);
+            return op;
+        }
+
+        public IDownloadDependenciesOperation DownloadDependenciesAsync(object key)
+        {
+            var op = new FakeDownloadDependenciesOperation(key);
+            DownloadOperations.Add(op);
             return op;
         }
 

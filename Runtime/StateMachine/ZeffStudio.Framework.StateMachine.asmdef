@@ -1,0 +1,16 @@
+{
+  "name": "ZeffStudio.Framework.StateMachine",
+  "rootNamespace": "ZeffStudio.Framework.StateMachine",
+  "references": [
+    "ZeffStudio.Framework.Common"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

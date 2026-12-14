@@ -34,10 +34,32 @@ namespace ZeffStudio.Framework.Addressables
         IAddressablesOperation<GameObject> InstantiateAsync(object key, Vector3 position, Quaternion rotation, Transform parent);
     }
 
+    public interface IDownloadDependenciesOperation
+    {
+        float PercentComplete { get; }
+        bool IsDone { get; }
+        bool IsValid { get; }
+        bool Succeeded { get; }
+        Exception OperationException { get; }
+        void OnCompleted(Action<IDownloadDependenciesOperation> callback);
+        void Release();
+    }
+
+    /// <summary>
+    /// Optional extended backend interface for label batch loading and remote download management.
+    /// Kept separate from <see cref="IAddressablesBackend"/> so existing custom backends stay compatible.
+    /// </summary>
+    public interface IAddressablesExtendedBackend
+    {
+        IAddressablesOperation<System.Collections.Generic.IList<T>> LoadAssetsAsync<T>(object key) where T : UnityEngine.Object;
+        IAddressablesOperation<long> GetDownloadSizeAsync(object key);
+        IDownloadDependenciesOperation DownloadDependenciesAsync(object key);
+    }
+
     /// <summary>
     /// Production backend calling Unity Addressables APIs compatible with both 1.21+ and 2.x.
     /// </summary>
-    public sealed class UnityAddressablesBackend : IAddressablesBackend
+    public sealed class UnityAddressablesBackend : IAddressablesBackend, IAddressablesExtendedBackend
     {
         public static readonly UnityAddressablesBackend Instance = new UnityAddressablesBackend();
 
@@ -103,6 +125,72 @@ namespace ZeffStudio.Framework.Addressables
         {
             AsyncOperationHandle<GameObject> handle = UnityAddressables.InstantiateAsync(key, position, rotation, parent);
             return new UnityInstanceOperation(handle);
+        }
+
+        public IAddressablesOperation<System.Collections.Generic.IList<T>> LoadAssetsAsync<T>(object key) where T : UnityEngine.Object
+        {
+            AsyncOperationHandle<System.Collections.Generic.IList<T>> handle =
+                UnityAddressables.LoadAssetsAsync<T>(key, callback: null);
+            return new UnityAssetOperation<System.Collections.Generic.IList<T>>(handle);
+        }
+
+        public IAddressablesOperation<long> GetDownloadSizeAsync(object key)
+        {
+            AsyncOperationHandle<long> handle = UnityAddressables.GetDownloadSizeAsync(key);
+            return new UnityAssetOperation<long>(handle);
+        }
+
+        public IDownloadDependenciesOperation DownloadDependenciesAsync(object key)
+        {
+            AsyncOperationHandle handle = UnityAddressables.DownloadDependenciesAsync(key, autoReleaseHandle: false);
+            return new UnityDownloadOperation(handle);
+        }
+
+        private sealed class UnityDownloadOperation : IDownloadDependenciesOperation
+        {
+            private readonly AsyncOperationHandle _handle;
+            private bool _released;
+
+            public UnityDownloadOperation(AsyncOperationHandle handle)
+            {
+                _handle = handle;
+            }
+
+            public float PercentComplete => !_handle.IsValid() ? 0f : (_handle.IsDone ? 1f : Mathf.Clamp01(_handle.PercentComplete));
+            public bool IsDone => !_handle.IsValid() || _handle.IsDone;
+            public bool IsValid => !_released && _handle.IsValid();
+            public bool Succeeded => _handle.IsValid() && _handle.Status == AsyncOperationStatus.Succeeded;
+            public Exception OperationException => _handle.IsValid() ? _handle.OperationException : null;
+
+            public void OnCompleted(Action<IDownloadDependenciesOperation> callback)
+            {
+                if (callback == null)
+                {
+                    return;
+                }
+
+                if (IsDone)
+                {
+                    callback(this);
+                    return;
+                }
+
+                _handle.Completed += _ => callback(this);
+            }
+
+            public void Release()
+            {
+                if (_released)
+                {
+                    return;
+                }
+
+                _released = true;
+                if (_handle.IsValid())
+                {
+                    UnityAddressables.Release(_handle);
+                }
+            }
         }
 
         private sealed class UnityAssetOperation<T> : IAddressablesOperation<T>

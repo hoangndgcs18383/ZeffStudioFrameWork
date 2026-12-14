@@ -27,6 +27,12 @@ namespace ZeffStudio.Framework.Audio
         [Min(0.01f)] public float minDistance = 1f;
         [Min(0.01f)] public float maxDistance = 500f;
 
+        [Header("Voice Limiting & Cooldown (SFX)")]
+        [Tooltip("Maximum overlapping playbacks allowed for this cue. 0 = unlimited.")]
+        [Min(0)] public int maxConcurrentVoices;
+        [Tooltip("Minimum unscaled seconds between plays of this cue. 0 = no cooldown.")]
+        [Min(0f)] public float cooldownSeconds;
+
         [Header("Routing Override (Optional)")]
         public AudioMixerGroup mixerGroupOverride;
 

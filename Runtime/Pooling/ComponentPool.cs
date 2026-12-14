@@ -82,6 +82,41 @@ namespace ZeffStudio.Framework.Pooling
             _innerPool.Prewarm(count);
         }
 
+        /// <summary>
+        /// Prewarms idle instances across multiple frames to prevent frame-time spikes on scene entry.
+        /// </summary>
+        public async System.Threading.Tasks.Task PrewarmSpreadAsync(
+            int totalCount,
+            int instancesPerFrame = 2,
+            Func<System.Threading.CancellationToken, System.Threading.Tasks.Task> yieldNextFrame = null,
+            System.Threading.CancellationToken cancellationToken = default)
+        {
+            if (totalCount <= 0)
+            {
+                return;
+            }
+
+            int batchSize = Math.Max(1, instancesPerFrame);
+            int target = MaxSize > 0 ? Math.Min(totalCount, MaxSize) : totalCount;
+            while (IdleCount < target && !IsDisposed)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int nextTarget = Math.Min(target, IdleCount + batchSize);
+                _innerPool.Prewarm(nextTarget);
+                if (IdleCount < target)
+                {
+                    if (yieldNextFrame != null)
+                    {
+                        await yieldNextFrame(cancellationToken);
+                    }
+                    else
+                    {
+                        await System.Threading.Tasks.Task.Yield();
+                    }
+                }
+            }
+        }
+
         public T Rent(Transform parent = null)
         {
             _pendingRentParent = parent;

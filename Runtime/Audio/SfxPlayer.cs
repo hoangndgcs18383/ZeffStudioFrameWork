@@ -34,9 +34,11 @@ namespace ZeffStudio.Framework.Audio
         private readonly FrameworkLogger _logger;
 
         private readonly List<ActivePlayback> _activePlaybacks = new List<ActivePlayback>();
+        private readonly Dictionary<object, float> _lastPlayedTimeByKey = new Dictionary<object, float>();
         private readonly CancellationTokenSource _lifetimeCts = new CancellationTokenSource();
 
         private int _nextPlaybackId;
+        private float _unscaledClock;
         private bool _isDisposed;
 
         public int ActivePlaybackCount => _activePlaybacks.Count;
@@ -82,6 +84,7 @@ namespace ZeffStudio.Framework.Audio
 
         /// <summary>
         /// Plays a direct (caller-owned) <see cref="AudioClip"/> using a pooled AudioSource.
+        /// Returns <see cref="AudioPlaybackHandle.Invalid"/> if blocked by voice limit or cooldown.
         /// </summary>
         public AudioPlaybackHandle Play(AudioClip clip, SfxPlayOptions? options = null)
         {
@@ -92,7 +95,14 @@ namespace ZeffStudio.Framework.Audio
                 return AudioPlaybackHandle.Invalid;
             }
 
-            return StartPlayback(clip, ownedLease: null, options ?? SfxPlayOptions.Default);
+            SfxPlayOptions resolved = options ?? SfxPlayOptions.Default;
+            object voiceKey = resolved.VoiceGroupKey ?? clip;
+            if (!CanPlayVoice(voiceKey, resolved.MaxConcurrentVoices, resolved.CooldownSeconds))
+            {
+                return AudioPlaybackHandle.Invalid;
+            }
+
+            return StartPlayback(clip, ownedLease: null, resolved, voiceKey);
         }
 
         /// <summary>
@@ -164,6 +174,13 @@ namespace ZeffStudio.Framework.Audio
                 return;
             }
 
+            object voiceKey = options.VoiceGroupKey ?? addressablesKey;
+            if (!CanPlayVoice(voiceKey, options.MaxConcurrentVoices, options.CooldownSeconds))
+            {
+                onStarted?.Invoke(AudioPlaybackHandle.Invalid);
+                return;
+            }
+
             CancellationTokenSource linkedCts = cancellationToken.CanBeCanceled
                 ? CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, cancellationToken)
                 : null;
@@ -183,7 +200,14 @@ namespace ZeffStudio.Framework.Audio
                         return;
                     }
 
-                    AudioPlaybackHandle handle = StartPlayback(lease.Asset, lease, options);
+                    if (!CanPlayVoice(voiceKey, options.MaxConcurrentVoices, options.CooldownSeconds))
+                    {
+                        lease.Release();
+                        onStarted?.Invoke(AudioPlaybackHandle.Invalid);
+                        return;
+                    }
+
+                    AudioPlaybackHandle handle = StartPlayback(lease.Asset, lease, options, voiceKey);
                     onStarted?.Invoke(handle);
                 },
                 onFailed: error =>
@@ -260,12 +284,17 @@ namespace ZeffStudio.Framework.Audio
         /// </summary>
         public void Tick(float unscaledDeltaTime)
         {
-            if (_isDisposed || _activePlaybacks.Count == 0)
+            if (_isDisposed)
             {
                 return;
             }
 
-            if (_isGlobalAudioPaused())
+            if (unscaledDeltaTime > 0f)
+            {
+                _unscaledClock += unscaledDeltaTime;
+            }
+
+            if (_activePlaybacks.Count == 0 || _isGlobalAudioPaused())
             {
                 return;
             }
@@ -321,6 +350,7 @@ namespace ZeffStudio.Framework.Audio
 
             _isDisposed = true;
             _volumeController.VolumeChanged -= RefreshActiveVolumes;
+            _lastPlayedTimeByKey.Clear();
 
             if (!_lifetimeCts.IsCancellationRequested)
             {
@@ -338,7 +368,48 @@ namespace ZeffStudio.Framework.Audio
             }
         }
 
-        private AudioPlaybackHandle StartPlayback(AudioClip clip, AssetLease<AudioClip> ownedLease, SfxPlayOptions options)
+        private bool CanPlayVoice(object voiceKey, int maxConcurrentVoices, float cooldownSeconds)
+        {
+            if (voiceKey == null)
+            {
+                return true;
+            }
+
+            if (cooldownSeconds > 0f && _lastPlayedTimeByKey.TryGetValue(voiceKey, out float lastPlayed))
+            {
+                if ((_unscaledClock - lastPlayed) < cooldownSeconds)
+                {
+                    return false;
+                }
+            }
+
+            if (maxConcurrentVoices > 0 && CountActiveVoices(voiceKey) >= maxConcurrentVoices)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private int CountActiveVoices(object voiceKey)
+        {
+            int count = 0;
+            for (int i = 0; i < _activePlaybacks.Count; i++)
+            {
+                if (Equals(_activePlaybacks[i].VoiceGroupKey, voiceKey))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        private AudioPlaybackHandle StartPlayback(
+            AudioClip clip,
+            AssetLease<AudioClip> ownedLease,
+            SfxPlayOptions options,
+            object voiceKey)
         {
             IAudioSourceAdapter source = _sourcePool.Rent();
             AudioMixerGroup targetGroup = options.MixerGroupOverride != null
@@ -362,11 +433,17 @@ namespace ZeffStudio.Framework.Audio
 
             source.Play();
 
+            if (voiceKey != null && options.CooldownSeconds > 0f)
+            {
+                _lastPlayedTimeByKey[voiceKey] = _unscaledClock;
+            }
+
             int playbackId = ++_nextPlaybackId;
             _activePlaybacks.Add(new ActivePlayback(
                 playbackId,
                 source,
                 ownedLease,
+                voiceKey,
                 clip != null ? clip.name : string.Empty,
                 baseVolume,
                 options.Loop));
@@ -435,6 +512,7 @@ namespace ZeffStudio.Framework.Audio
             public readonly int PlaybackId;
             public readonly IAudioSourceAdapter Source;
             public readonly AssetLease<AudioClip> ClipLease;
+            public readonly object VoiceGroupKey;
             public readonly string ClipName;
             public readonly float BaseVolume;
             public readonly bool IsLooping;
@@ -444,6 +522,7 @@ namespace ZeffStudio.Framework.Audio
                 int playbackId,
                 IAudioSourceAdapter source,
                 AssetLease<AudioClip> clipLease,
+                object voiceGroupKey,
                 string clipName,
                 float baseVolume,
                 bool isLooping)
@@ -451,6 +530,7 @@ namespace ZeffStudio.Framework.Audio
                 PlaybackId = playbackId;
                 Source = source;
                 ClipLease = clipLease;
+                VoiceGroupKey = voiceGroupKey;
                 ClipName = clipName;
                 BaseVolume = baseVolume;
                 IsLooping = isLooping;

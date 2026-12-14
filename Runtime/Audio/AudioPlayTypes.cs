@@ -30,6 +30,9 @@ namespace ZeffStudio.Framework.Audio
         public float MinDistance;
         public float MaxDistance;
         public AudioMixerGroup MixerGroupOverride;
+        public object VoiceGroupKey;
+        public int MaxConcurrentVoices;
+        public float CooldownSeconds;
 
         public static SfxPlayOptions Default => new SfxPlayOptions
         {
@@ -41,7 +44,10 @@ namespace ZeffStudio.Framework.Audio
             WorldPosition = Vector3.zero,
             MinDistance = 1f,
             MaxDistance = 500f,
-            MixerGroupOverride = null
+            MixerGroupOverride = null,
+            VoiceGroupKey = null,
+            MaxConcurrentVoices = 0,
+            CooldownSeconds = 0f
         };
 
         public static SfxPlayOptions FromCue(AudioCue cue, Vector3? worldPosition = null)
@@ -61,7 +67,10 @@ namespace ZeffStudio.Framework.Audio
                 WorldPosition = worldPosition ?? Vector3.zero,
                 MinDistance = cue.minDistance,
                 MaxDistance = cue.maxDistance,
-                MixerGroupOverride = cue.mixerGroupOverride
+                MixerGroupOverride = cue.mixerGroupOverride,
+                VoiceGroupKey = cue,
+                MaxConcurrentVoices = cue.maxConcurrentVoices,
+                CooldownSeconds = cue.cooldownSeconds
             };
         }
     }
