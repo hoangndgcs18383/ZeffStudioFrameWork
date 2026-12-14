@@ -1,0 +1,18 @@
+{
+  "name": "ZeffStudio.Framework.Tweening",
+  "rootNamespace": "ZeffStudio.Framework.Tweening",
+  "references": [
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Time",
+    "ZeffStudio.Framework.SceneFlow"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

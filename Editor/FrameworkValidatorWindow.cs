@@ -8,13 +8,15 @@ using ZeffStudio.Framework.Audio;
 using ZeffStudio.Framework.Bootstrap;
 using ZeffStudio.Framework.Common;
 using ZeffStudio.Framework.Data;
+using ZeffStudio.Framework.Localization;
 using ZeffStudio.Framework.Pooling;
 
 namespace ZeffStudio.Framework.Editor
 {
     /// <summary>
     /// UI Toolkit project validator scanning <see cref="AudioConfig"/>, <see cref="AudioCue"/>,
-    /// <see cref="PoolConfig"/>, <see cref="DataTableAssetBase"/>, active scene <see cref="FrameworkBootstrap"/> hosts, and async flags.
+    /// <see cref="PoolConfig"/>, <see cref="DataTableAssetBase"/>, <see cref="LocalizationTableAssetBase"/>,
+    /// active scene <see cref="FrameworkBootstrap"/> hosts, and async flags.
     /// Open via: Window -> Zeff Studio -> Framework Validator.
     /// </summary>
     public sealed class FrameworkValidatorWindow : EditorWindow
@@ -86,7 +88,7 @@ namespace ZeffStudio.Framework.Editor
             title.style.fontSize = 15f;
             title.style.unityFontStyleAndWeight = FontStyle.Bold;
             title.style.color = _theme.TextPrimary;
-            var sub = new Label("Kiểm tra AudioConfig, AudioCue, PoolConfig, DataTable và FrameworkBootstrap trong project.");
+            var sub = new Label("Kiểm tra AudioConfig, AudioCue, PoolConfig, DataTable, LocalizationTable và FrameworkBootstrap.");
             sub.style.fontSize = 11f;
             sub.style.color = _theme.TextMuted;
             titleCol.Add(title);
@@ -144,6 +146,7 @@ namespace ZeffStudio.Framework.Editor
             ValidateAudioCues();
             ValidatePoolConfigs();
             ValidateDataTables();
+            ValidateLocalizationTables();
             ValidateActiveSceneBootstrap();
             RenderIssues();
         }
@@ -287,6 +290,42 @@ namespace ZeffStudio.Framework.Editor
                             IssueSeverity.Error,
                             "DataTable",
                             $"'{table.name}': lỗi dữ liệu",
+                            errors[e],
+                            table));
+                    }
+                }
+            }
+        }
+
+        private void ValidateLocalizationTables()
+        {
+            string[] guids = AssetDatabase.FindAssets("t:LocalizationTableAssetBase");
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                LocalizationTableAssetBase table = AssetDatabase.LoadAssetAtPath<LocalizationTableAssetBase>(path);
+                if (table == null) continue;
+
+                if (table.RawEntryCount == 0)
+                {
+                    _issues.Add(new ValidationIssue(
+                        IssueSeverity.Warning,
+                        "Localization",
+                        $"'{table.name}' ({table.LocaleCode}) chưa có chuỗi dịch",
+                        "Bảng localization đang rỗng (0 dòng).",
+                        table));
+                    continue;
+                }
+
+                IReadOnlyList<string> errors = table.ValidateEntries();
+                if (errors != null)
+                {
+                    for (int e = 0; e < errors.Count; e++)
+                    {
+                        _issues.Add(new ValidationIssue(
+                            IssueSeverity.Error,
+                            "Localization",
+                            $"'{table.name}' ({table.LocaleCode}): lỗi localization",
                             errors[e],
                             table));
                     }

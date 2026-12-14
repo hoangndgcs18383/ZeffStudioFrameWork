@@ -34,6 +34,7 @@ namespace ZeffStudio.Framework.UI
 
         public event Action<bool> InputLockChanged;
 
+        public UIToastQueue Toasts { get; }
         public bool IsInputLocked => _transitionLockCount > 0;
         public bool IsDisposed => _isDisposed;
 
@@ -80,6 +81,18 @@ namespace ZeffStudio.Framework.UI
             {
                 _layers[i] = new List<ActiveViewRecord>();
             }
+
+            Toasts = new UIToastQueue(_addressables, _hostAdapter, _logger);
+        }
+
+        public void Tick(float unscaledDeltaTime)
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            Toasts.Tick(unscaledDeltaTime);
         }
 
         public int GetLayerViewCount(UILayer layer)
@@ -103,6 +116,176 @@ namespace ZeffStudio.Framework.UI
             object payload = null,
             UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
             CancellationToken cancellationToken = default) where TView : class, IUIView
+        {
+            (string cacheKey, TView view, InstanceLease lease) =
+                await AcquireViewInstanceAsync<TView>(key, layer, lifetime, cancellationToken);
+
+            return await ActivateOpenedViewInternalAsync(
+                cacheKey,
+                layer,
+                payload,
+                lifetime,
+                view,
+                lease,
+                cancellationToken,
+                beforeShow: null);
+        }
+
+        public Task<TResult> ShowDialogAsync<TResult>(
+            object key,
+            object payload = null,
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+        {
+            return ShowDialogAsync<IUIDialogView<TResult>, TResult>(key, payload, layer, lifetime, cancellationToken);
+        }
+
+        public async Task<TResult> ShowDialogAsync<TDialogView, TResult>(
+            object key,
+            object payload = null,
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+            where TDialogView : class, IUIDialogView<TResult>
+        {
+            (string cacheKey, TDialogView dialogView, InstanceLease lease) =
+                await AcquireViewInstanceAsync<TDialogView>(key, layer, lifetime, cancellationToken);
+
+            var resultTcs = new TaskCompletionSource<TResult>();
+            int settled = 0;
+            UIViewHandle activeHandle = null;
+            TResult chosenResult = default;
+            bool hasChosenResult = false;
+            bool canceledByCaller = false;
+
+            void FinishOnCloseCompleted()
+            {
+                if (Interlocked.Exchange(ref settled, 1) != 0)
+                {
+                    return;
+                }
+
+                dialogView.BindDialogCompletion(null);
+                if (canceledByCaller)
+                {
+                    resultTcs.TrySetCanceled(cancellationToken);
+                }
+                else
+                {
+                    resultTcs.TrySetResult(hasChosenResult ? chosenResult : dialogView.DefaultDismissResult);
+                }
+            }
+
+            void OnDialogCompleted(TResult result)
+            {
+                if (Volatile.Read(ref settled) != 0 || hasChosenResult)
+                {
+                    return;
+                }
+
+                chosenResult = result;
+                hasChosenResult = true;
+                dialogView.BindDialogCompletion(null);
+
+                if (activeHandle != null && !activeHandle.IsClosed)
+                {
+                    _ = CloseAsync(activeHandle, CancellationToken.None);
+                }
+                else if (_isDisposed && Interlocked.Exchange(ref settled, 1) == 0)
+                {
+                    resultTcs.TrySetResult(chosenResult);
+                }
+            }
+
+            try
+            {
+                activeHandle = await ActivateOpenedViewInternalAsync(
+                    cacheKey,
+                    layer,
+                    payload,
+                    lifetime,
+                    dialogView,
+                    lease,
+                    cancellationToken,
+                    handle =>
+                    {
+                        activeHandle = handle;
+                        handle.CloseCompleted += FinishOnCloseCompleted;
+                        dialogView.BindDialogCompletion(OnDialogCompleted);
+                    });
+            }
+            catch
+            {
+                dialogView.BindDialogCompletion(null);
+                throw;
+            }
+
+            CancellationTokenRegistration ctr = default;
+            if (cancellationToken.CanBeCanceled)
+            {
+                ctr = cancellationToken.Register(() =>
+                {
+                    if (Volatile.Read(ref settled) != 0)
+                    {
+                        return;
+                    }
+
+                    canceledByCaller = true;
+                    if (!activeHandle.IsClosed && !_isDisposed)
+                    {
+                        _ = CloseAsync(activeHandle, CancellationToken.None);
+                    }
+                    else if (_isDisposed)
+                    {
+                        FinishOnCloseCompleted();
+                    }
+                });
+            }
+
+            try
+            {
+                return await resultTcs.Task;
+            }
+            finally
+            {
+                ctr.Dispose();
+            }
+        }
+
+        public Task<DialogChoice> ConfirmAsync(
+            object key,
+            ConfirmDialogPayload payload,
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+        {
+            return ShowDialogAsync<DialogChoice>(key, payload, layer, lifetime, cancellationToken);
+        }
+
+        public Task<DialogChoice> ConfirmAsync(
+            object key,
+            string title,
+            string message,
+            string confirmText = "Đồng ý",
+            string cancelText = "Hủy",
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+        {
+            return ConfirmAsync(
+                key,
+                new ConfirmDialogPayload(title, message, confirmText, cancelText),
+                layer,
+                lifetime,
+                cancellationToken);
+        }
+
+        private async Task<(string CacheKey, TView View, InstanceLease Lease)> AcquireViewInstanceAsync<TView>(
+            object key,
+            UILayer layer,
+            UIViewLifetime lifetime,
+            CancellationToken cancellationToken) where TView : class, IUIView
         {
             if (_isDisposed)
             {
@@ -154,7 +337,7 @@ namespace ZeffStudio.Framework.UI
                 view.OnViewCreated();
             }
 
-            if (view is not TView)
+            if (view is not TView typedView)
             {
                 if (fromPool)
                 {
@@ -168,7 +351,7 @@ namespace ZeffStudio.Framework.UI
                 throw new InvalidOperationException($"Cached view '{cacheKey}' does not implement {typeof(TView).Name}.");
             }
 
-            return await ActivateOpenedViewAsync(cacheKey, layer, payload, lifetime, view, lease, cancellationToken);
+            return (cacheKey, typedView, lease);
         }
 
         /// <summary>
@@ -236,7 +419,7 @@ namespace ZeffStudio.Framework.UI
         /// <summary>
         /// Shared activation step used after a view instance has been acquired from pool or Addressables.
         /// </summary>
-        public async Task<UIViewHandle> ActivateOpenedViewAsync(
+        public Task<UIViewHandle> ActivateOpenedViewAsync(
             string cacheKey,
             UILayer layer,
             object payload,
@@ -244,6 +427,27 @@ namespace ZeffStudio.Framework.UI
             IUIView view,
             InstanceLease lease,
             CancellationToken cancellationToken)
+        {
+            return ActivateOpenedViewInternalAsync(
+                cacheKey,
+                layer,
+                payload,
+                lifetime,
+                view,
+                lease,
+                cancellationToken,
+                beforeShow: null);
+        }
+
+        private async Task<UIViewHandle> ActivateOpenedViewInternalAsync(
+            string cacheKey,
+            UILayer layer,
+            object payload,
+            UIViewLifetime lifetime,
+            IUIView view,
+            InstanceLease lease,
+            CancellationToken cancellationToken,
+            Action<UIViewHandle> beforeShow)
         {
             List<ActiveViewRecord> stack = _layers[(int)layer];
             bool isStackLayer = IsStackLayer(layer);
@@ -262,6 +466,8 @@ namespace ZeffStudio.Framework.UI
                 var handle = new UIViewHandle(++_nextHandleId, cacheKey, layer, view, CloseAsync);
                 var record = new ActiveViewRecord(handle, cacheKey, layer, lifetime, view, lease);
                 stack.Add(record);
+
+                beforeShow?.Invoke(handle);
 
                 await view.OnShowAsync(payload, cancellationToken);
 
@@ -328,6 +534,7 @@ namespace ZeffStudio.Framework.UI
             if (index < 0)
             {
                 handle.MarkClosed();
+                handle.NotifyCloseCompleted();
                 return false;
             }
 
@@ -376,6 +583,7 @@ namespace ZeffStudio.Framework.UI
             finally
             {
                 PopInputLock();
+                handle.NotifyCloseCompleted();
             }
         }
 
@@ -460,6 +668,7 @@ namespace ZeffStudio.Framework.UI
             }
 
             _pooledViews.Clear();
+            Toasts.ClearPool();
         }
 
         public void Dispose()
@@ -480,12 +689,14 @@ namespace ZeffStudio.Framework.UI
                     ActiveViewRecord record = stack[j];
                     record.Handle.MarkClosed();
                     record.Lease.Release();
+                    record.Handle.NotifyCloseCompleted();
                 }
 
                 stack.Clear();
             }
 
             ClearCachedViews();
+            Toasts.Dispose();
         }
 
         private void PushInputLock()
@@ -557,8 +768,10 @@ namespace ZeffStudio.Framework.UI
             {
                 if (ReferenceEquals(stack[i].View, view))
                 {
-                    stack[i].Handle.MarkClosed();
+                    UIViewHandle handle = stack[i].Handle;
                     stack.RemoveAt(i);
+                    handle.MarkClosed();
+                    handle.NotifyCloseCompleted();
                 }
             }
         }

@@ -63,6 +63,94 @@ namespace ZeffStudio.Framework.UniTaskIntegration
             return utcs.Task;
         }
 
+        public static UniTask<TResult> ShowDialogUniTaskAsync<TResult>(
+            this UIManager uiManager,
+            object key,
+            object payload = null,
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+        {
+            if (uiManager == null)
+            {
+                throw new ArgumentNullException(nameof(uiManager));
+            }
+
+            var utcs = new UniTaskCompletionSource<TResult>();
+            BridgeTaskToUniTask(
+                uiManager.ShowDialogAsync<TResult>(key, payload, layer, lifetime, cancellationToken),
+                utcs,
+                cancellationToken);
+            return utcs.Task;
+        }
+
+        public static UniTask<TResult> ShowDialogUniTaskAsync<TDialogView, TResult>(
+            this UIManager uiManager,
+            object key,
+            object payload = null,
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+            where TDialogView : class, IUIDialogView<TResult>
+        {
+            if (uiManager == null)
+            {
+                throw new ArgumentNullException(nameof(uiManager));
+            }
+
+            var utcs = new UniTaskCompletionSource<TResult>();
+            BridgeTaskToUniTask(
+                uiManager.ShowDialogAsync<TDialogView, TResult>(key, payload, layer, lifetime, cancellationToken),
+                utcs,
+                cancellationToken);
+            return utcs.Task;
+        }
+
+        public static UniTask<DialogChoice> ConfirmUniTaskAsync(
+            this UIManager uiManager,
+            object key,
+            ConfirmDialogPayload payload,
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+        {
+            if (uiManager == null)
+            {
+                throw new ArgumentNullException(nameof(uiManager));
+            }
+
+            var utcs = new UniTaskCompletionSource<DialogChoice>();
+            BridgeTaskToUniTask(
+                uiManager.ConfirmAsync(key, payload, layer, lifetime, cancellationToken),
+                utcs,
+                cancellationToken);
+            return utcs.Task;
+        }
+
+        public static UniTask<DialogChoice> ConfirmUniTaskAsync(
+            this UIManager uiManager,
+            object key,
+            string title,
+            string message,
+            string confirmText = "Đồng ý",
+            string cancelText = "Hủy",
+            UILayer layer = UILayer.Popup,
+            UIViewLifetime lifetime = UIViewLifetime.DestroyOnClose,
+            CancellationToken cancellationToken = default)
+        {
+            if (uiManager == null)
+            {
+                throw new ArgumentNullException(nameof(uiManager));
+            }
+
+            var utcs = new UniTaskCompletionSource<DialogChoice>();
+            BridgeTaskToUniTask(
+                uiManager.ConfirmAsync(key, title, message, confirmText, cancelText, layer, lifetime, cancellationToken),
+                utcs,
+                cancellationToken);
+            return utcs.Task;
+        }
+
         private static void BridgeTaskToUniTask<T>(
             Task<T> task,
             UniTaskCompletionSource<T> utcs,

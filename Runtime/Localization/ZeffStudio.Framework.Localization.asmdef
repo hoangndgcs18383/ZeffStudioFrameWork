@@ -1,0 +1,19 @@
+{
+  "name": "ZeffStudio.Framework.Localization",
+  "rootNamespace": "ZeffStudio.Framework.Localization",
+  "references": [
+    "Unity.Addressables",
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Observables",
+    "ZeffStudio.Framework.Addressables"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

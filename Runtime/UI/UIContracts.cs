@@ -121,6 +121,9 @@ namespace ZeffStudio.Framework.UI
     {
         private Func<UIViewHandle, CancellationToken, Task<bool>> _closeFunc;
         private bool _isClosed;
+        private bool _closeCompletedNotified;
+
+        internal event Action CloseCompleted;
 
         public int HandleId { get; }
         public string ViewKey { get; }
@@ -168,6 +171,20 @@ namespace ZeffStudio.Framework.UI
             _isClosed = true;
             _closeFunc = null;
             View = null;
+        }
+
+        internal void NotifyCloseCompleted()
+        {
+            _isClosed = true;
+            if (_closeCompletedNotified)
+            {
+                return;
+            }
+
+            _closeCompletedNotified = true;
+            Action callback = CloseCompleted;
+            CloseCompleted = null;
+            callback?.Invoke();
         }
     }
 }

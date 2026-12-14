@@ -9,14 +9,15 @@ using ZeffStudio.Framework.Audio;
 using ZeffStudio.Framework.Bootstrap;
 using ZeffStudio.Framework.Common;
 using ZeffStudio.Framework.Pooling;
+using ZeffStudio.Framework.RedDot;
 using ZeffStudio.Framework.SceneFlow;
 
 namespace ZeffStudio.Framework.Editor
 {
     /// <summary>
-    /// Modern UI Toolkit live Play Mode inspection window for Zeff Studio Framework v0.5.0.
+    /// Modern UI Toolkit live Play Mode inspection window for Zeff Studio Framework v0.6.0.
     /// Monitors Addressables leases, Pool capacities, Audio playback/ducking, SceneFlow,
-    /// UI stacks, Time/Pause leases, Input contexts, Data Registry, Command Queue, and EventBus subscribers.
+    /// UI/Toasts, Time, Input, Data, Sequences, Localization, RedDot, Tweens, and EventBus.
     /// Open via: Window -> Zeff Studio -> Framework Debugger.
     /// </summary>
     public sealed class FrameworkDebuggerWindow : EditorWindow
@@ -44,6 +45,7 @@ namespace ZeffStudio.Framework.Editor
         private readonly List<AddressablesLeaseDebugInfo> _leaseBuffer = new List<AddressablesLeaseDebugInfo>();
         private readonly List<PoolDebugSnapshot> _poolBuffer = new List<PoolDebugSnapshot>();
         private readonly List<ActiveSfxDebugInfo> _sfxBuffer = new List<ActiveSfxDebugInfo>();
+        private readonly List<RedDotNodeDebugInfo> _redDotBuffer = new List<RedDotNodeDebugInfo>();
 
         [MenuItem("Window/Zeff Studio/Framework Debugger")]
         public static void Open()
@@ -127,7 +129,7 @@ namespace ZeffStudio.Framework.Editor
             titleRow.Add(_statusBadge);
             left.Add(titleRow);
 
-            _instanceLabel = new Label("v0.4.0  •  Play Mode Live Diagnostics");
+            _instanceLabel = new Label("v0.6.0  •  Play Mode Live Diagnostics");
             _instanceLabel.style.fontSize = 11f;
             _instanceLabel.style.color = _theme.TextMuted;
             _instanceLabel.style.marginTop = 2f;
@@ -573,24 +575,34 @@ namespace ZeffStudio.Framework.Editor
 
             _contentHost.Add(sceneCard);
 
-            // UI Manager
+            // UI Manager & Toasts
             var uiCard = _theme.CreateCard();
             var uiRow = new VisualElement();
             uiRow.style.flexDirection = FlexDirection.Row;
             uiRow.style.alignItems = Align.Center;
             uiRow.style.justifyContent = Justify.SpaceBetween;
-            var uiTitle = new Label($"UI Manager   •   Active: {services.UI.ActiveViewCount}   •   Pooled Cache: {services.UI.CachedViewCount}   •   InputLocked: {services.UI.IsInputLocked}");
+            var uiTitle = new Label(
+                $"UI Manager   •   Active: {services.UI.ActiveViewCount}   •   Pooled: {services.UI.CachedViewCount}   •   Toasts: {services.UI.Toasts.ActiveToastCount} (+{services.UI.Toasts.QueuedToastCount} queued)   •   Locked: {services.UI.IsInputLocked}");
             uiTitle.style.fontSize = 12f;
             uiTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
             uiTitle.style.color = _theme.TextPrimary;
             uiTitle.style.whiteSpace = WhiteSpace.Normal;
             uiTitle.style.flexShrink = 1f;
             uiRow.Add(uiTitle);
-            uiRow.Add(_theme.CreateActionButton("Clear UI Cache", _theme.Amber, () =>
+
+            var uiBtns = new VisualElement();
+            uiBtns.style.flexDirection = FlexDirection.Row;
+            uiBtns.Add(_theme.CreateActionButton("Dismiss Toasts", _theme.Sky, () =>
+            {
+                services.UI.Toasts.DismissAll();
+                RefreshView();
+            }));
+            uiBtns.Add(_theme.CreateActionButton("Clear UI Cache", _theme.Amber, () =>
             {
                 services.UI.ClearCachedViews();
                 RefreshView();
             }));
+            uiRow.Add(uiBtns);
             uiCard.Add(uiRow);
             _contentHost.Add(uiCard);
 
@@ -722,6 +734,88 @@ namespace ZeffStudio.Framework.Editor
             seqRow.Add(seqBtns);
             seqCard.Add(seqRow);
             _contentHost.Add(seqCard);
+
+            // Localization
+            var locCard = _theme.CreateCard();
+            var locRow = new VisualElement();
+            locRow.style.flexDirection = FlexDirection.Row;
+            locRow.style.alignItems = Align.Center;
+            locRow.style.justifyContent = Justify.SpaceBetween;
+            string activeLocale = string.IsNullOrEmpty(services.Localization.ActiveLocaleCode) ? "None" : services.Localization.ActiveLocaleCode;
+            string fallbackLocale = string.IsNullOrEmpty(services.Localization.FallbackLocaleCode) ? "None" : services.Localization.FallbackLocaleCode;
+            var locTitle = new Label(
+                $"Localization   •   Locale: {activeLocale} ({services.Localization.ActiveEntryCount} keys)   •   Fallback: {fallbackLocale}   •   Leases: {services.Localization.OwnedLeaseCount}");
+            locTitle.style.fontSize = 12f;
+            locTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            locTitle.style.color = _theme.TextPrimary;
+            locTitle.style.whiteSpace = WhiteSpace.Normal;
+            locTitle.style.flexShrink = 1f;
+            locRow.Add(locTitle);
+            locRow.Add(_theme.CreateActionButton("Unload Locales", _theme.Amber, () =>
+            {
+                services.Localization.UnloadAll();
+                RefreshView();
+            }));
+            locCard.Add(locRow);
+            _contentHost.Add(locCard);
+
+            // Red Dot Tree
+            services.RedDot.CopyActiveNodesDebugInfo(_redDotBuffer);
+            var redCard = _theme.CreateCard();
+            var redRow = new VisualElement();
+            redRow.style.flexDirection = FlexDirection.Row;
+            redRow.style.alignItems = Align.Center;
+            redRow.style.justifyContent = Justify.SpaceBetween;
+            var redTitle = new Label(
+                $"Red Dot Tree   •   Active Badges: {services.RedDot.ActiveBadgeNodeCount}/{services.RedDot.NodeCount}   •   Listeners: {services.RedDot.TotalListenerCount}");
+            redTitle.style.fontSize = 12f;
+            redTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            redTitle.style.color = _theme.TextPrimary;
+            redTitle.style.whiteSpace = WhiteSpace.Normal;
+            redTitle.style.flexShrink = 1f;
+            redRow.Add(redTitle);
+            redRow.Add(_theme.CreateActionButton("Clear Badges", _theme.Rose, () =>
+            {
+                services.RedDot.ClearAll();
+                RefreshView();
+            }));
+            redCard.Add(redRow);
+            if (_redDotBuffer.Count > 0)
+            {
+                int previewCount = Math.Min(5, _redDotBuffer.Count);
+                var previewItems = new List<string>(previewCount);
+                for (int i = 0; i < previewCount; i++)
+                {
+                    previewItems.Add($"{_redDotBuffer[i].Path}={_redDotBuffer[i].TotalCount}");
+                }
+
+                var redSub = new Label(string.Join("   |   ", previewItems));
+                redSub.style.fontSize = 11f;
+                redSub.style.color = _theme.TextMuted;
+                redSub.style.marginTop = 4f;
+                redSub.style.whiteSpace = WhiteSpace.Normal;
+                redCard.Add(redSub);
+            }
+            _contentHost.Add(redCard);
+
+            // Tweening
+            var tweenCard = _theme.CreateCard();
+            var tweenRow = new VisualElement();
+            tweenRow.style.flexDirection = FlexDirection.Row;
+            tweenRow.style.alignItems = Align.Center;
+            tweenRow.style.justifyContent = Justify.SpaceBetween;
+            var tweenTitle = new Label($"Tweening   •   Active Tweens: {services.Tweens.ActiveTweenCount}");
+            tweenTitle.style.fontSize = 12f;
+            tweenTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            tweenTitle.style.color = _theme.TextPrimary;
+            tweenRow.Add(tweenTitle);
+            tweenRow.Add(_theme.CreateActionButton("Cancel Tweens", _theme.Rose, () =>
+            {
+                services.Tweens.CancelAll();
+                RefreshView();
+            }));
+            tweenCard.Add(tweenRow);
+            _contentHost.Add(tweenCard);
         }
 
         private VisualElement CreateVolumeRow(
