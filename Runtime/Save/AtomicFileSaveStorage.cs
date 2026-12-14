@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
@@ -9,7 +10,7 @@ namespace ZeffStudio.Framework.Save
     /// Crash-safe JSON file storage using write-to-temp -> flush -> atomic replace with a <c>.bak</c> copy.
     /// Rejects path traversal tokens in slot keys so callers cannot escape <see cref="BaseDirectory"/>.
     /// </summary>
-    public sealed class AtomicFileSaveStorage : ISaveStorage
+    public sealed class AtomicFileSaveStorage : ISaveSlotEnumerableStorage
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
@@ -94,6 +95,53 @@ namespace ZeffStudio.Framework.Save
             deletedAny |= TryDeleteFile(tempPath);
             deletedAny |= TryDeleteFile(backupPath);
             return deletedAny;
+        }
+
+        public IReadOnlyList<string> EnumerateSlotKeys()
+        {
+            if (!Directory.Exists(BaseDirectory))
+            {
+                return Array.Empty<string>();
+            }
+
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] files = Directory.GetFiles(BaseDirectory);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string fileName = Path.GetFileName(files[i]);
+                if (fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    keys.Add(fileName.Substring(0, fileName.Length - 5));
+                }
+                else if (fileName.EndsWith(".json.bak", StringComparison.OrdinalIgnoreCase))
+                {
+                    keys.Add(fileName.Substring(0, fileName.Length - 9));
+                }
+            }
+
+            var list = new List<string>(keys);
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return list;
+        }
+
+        public bool TryGetLastModifiedUtc(string slotKey, out DateTime lastModifiedUtc)
+        {
+            string mainPath = GetSlotPath(slotKey);
+            if (File.Exists(mainPath))
+            {
+                lastModifiedUtc = File.GetLastWriteTimeUtc(mainPath);
+                return true;
+            }
+
+            string backupPath = mainPath + ".bak";
+            if (File.Exists(backupPath))
+            {
+                lastModifiedUtc = File.GetLastWriteTimeUtc(backupPath);
+                return true;
+            }
+
+            lastModifiedUtc = default;
+            return false;
         }
 
         public string GetSlotPath(string slotKey)

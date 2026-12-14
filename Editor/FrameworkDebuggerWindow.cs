@@ -15,7 +15,7 @@ using ZeffStudio.Framework.SceneFlow;
 namespace ZeffStudio.Framework.Editor
 {
     /// <summary>
-    /// Modern UI Toolkit live Play Mode inspection window for Zeff Studio Framework v0.6.0.
+    /// Modern UI Toolkit live Play Mode inspection window for Zeff Studio Framework v0.7.0.
     /// Monitors Addressables leases, Pool capacities, Audio playback/ducking, SceneFlow,
     /// UI/Toasts, Time, Input, Data, Sequences, Localization, RedDot, Tweens, and EventBus.
     /// Open via: Window -> Zeff Studio -> Framework Debugger.
@@ -129,7 +129,7 @@ namespace ZeffStudio.Framework.Editor
             titleRow.Add(_statusBadge);
             left.Add(titleRow);
 
-            _instanceLabel = new Label("v0.6.0  •  Play Mode Live Diagnostics");
+            _instanceLabel = new Label("v0.7.0  •  Play Mode Live Diagnostics");
             _instanceLabel.style.fontSize = 11f;
             _instanceLabel.style.color = _theme.TextMuted;
             _instanceLabel.style.marginTop = 2f;
@@ -816,6 +816,94 @@ namespace ZeffStudio.Framework.Editor
             }));
             tweenCard.Add(tweenRow);
             _contentHost.Add(tweenCard);
+
+            // Music Playlist
+            var playlistCard = _theme.CreateCard();
+            var playlistRow = new VisualElement();
+            playlistRow.style.flexDirection = FlexDirection.Row;
+            playlistRow.style.alignItems = Align.Center;
+            playlistRow.style.justifyContent = Justify.SpaceBetween;
+            var plTitle = new Label(
+                $"Audio Playlist   •   Tracks: {services.Audio.Playlist.EntryCount}   •   Current: {(services.Audio.Playlist.IsActive ? services.Audio.Playlist.CurrentTrackName : "<Idle>")}   •   Order: {services.Audio.Playlist.Order}");
+            plTitle.style.fontSize = 12f;
+            plTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            plTitle.style.color = _theme.TextPrimary;
+            plTitle.style.whiteSpace = WhiteSpace.Normal;
+            plTitle.style.flexShrink = 1f;
+            playlistRow.Add(plTitle);
+            playlistRow.Add(_theme.CreateActionButton("Next Track", _theme.Sky, () =>
+            {
+                _ = services.Audio.Playlist.NextAsync();
+                RefreshView();
+            }));
+            playlistCard.Add(playlistRow);
+            _contentHost.Add(playlistCard);
+
+            // Networking (HTTP & TextureLease)
+            var netCard = _theme.CreateCard();
+            var netRow = new VisualElement();
+            netRow.style.flexDirection = FlexDirection.Row;
+            netRow.style.alignItems = Align.Center;
+            netRow.style.justifyContent = Justify.SpaceBetween;
+            var netTitle = new Label(
+                $"Networking   •   In-Flight: {services.Network.InFlightRequestCount}   •   Texture Leases: {services.Network.ActiveTextureLeaseCount}   •   Cached: {services.Network.CachedTextureCount}");
+            netTitle.style.fontSize = 12f;
+            netTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            netTitle.style.color = _theme.TextPrimary;
+            netTitle.style.whiteSpace = WhiteSpace.Normal;
+            netTitle.style.flexShrink = 1f;
+            netRow.Add(netTitle);
+            netRow.Add(_theme.CreateActionButton("Clear Unused", _theme.Amber, () =>
+            {
+                services.Network.ClearUnusedTextureCache();
+                RefreshView();
+            }));
+            netCard.Add(netRow);
+            _contentHost.Add(netCard);
+
+            // Analytics & Breadcrumbs
+            var analyticsCard = _theme.CreateCard();
+            var anRow = new VisualElement();
+            anRow.style.flexDirection = FlexDirection.Row;
+            anRow.style.alignItems = Align.Center;
+            anRow.style.justifyContent = Justify.SpaceBetween;
+            var anTitle = new Label(
+                $"Analytics   •   Queued: {services.Analytics.QueuedEventCount}   •   Breadcrumbs: {services.Analytics.BreadcrumbCount}   •   Providers: {services.Analytics.ProviderCount}   •   Consent: {services.Analytics.IsConsentGranted}");
+            anTitle.style.fontSize = 12f;
+            anTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            anTitle.style.color = _theme.TextPrimary;
+            anTitle.style.whiteSpace = WhiteSpace.Normal;
+            anTitle.style.flexShrink = 1f;
+            anRow.Add(anTitle);
+            anRow.Add(_theme.CreateActionButton("Flush Queue", _theme.Emerald, () =>
+            {
+                services.Analytics.Flush();
+                RefreshView();
+            }));
+            analyticsCard.Add(anRow);
+            _contentHost.Add(analyticsCard);
+
+            // In-Game Diagnostics Overlay
+            var diagCard = _theme.CreateCard();
+            var diagRow = new VisualElement();
+            diagRow.style.flexDirection = FlexDirection.Row;
+            diagRow.style.alignItems = Align.Center;
+            diagRow.style.justifyContent = Justify.SpaceBetween;
+            var diagTitle = new Label(
+                $"Diagnostics   •   {services.Diagnostics.AverageFps:0.0} FPS ({services.Diagnostics.AverageFrameMs:0.0} ms)   •   Heap: {services.Diagnostics.ManagedMemoryMb:0.0} MB   •   Logs: {services.Diagnostics.LogBuffer.Count}");
+            diagTitle.style.fontSize = 12f;
+            diagTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            diagTitle.style.color = _theme.TextPrimary;
+            diagTitle.style.whiteSpace = WhiteSpace.Normal;
+            diagTitle.style.flexShrink = 1f;
+            diagRow.Add(diagTitle);
+            diagRow.Add(_theme.CreateActionButton(services.Diagnostics.IsVisible ? "Hide Overlay" : "Show Overlay", _theme.Violet, () =>
+            {
+                services.Diagnostics.Toggle();
+                RefreshView();
+            }));
+            diagCard.Add(diagRow);
+            _contentHost.Add(diagCard);
         }
 
         private VisualElement CreateVolumeRow(

@@ -6,6 +6,8 @@
     "Unity.Addressables",
     "Unity.ResourceManager",
     "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Analytics",
+    "ZeffStudio.Framework.Networking",
     "ZeffStudio.Framework.Save",
     "ZeffStudio.Framework.Time",
     "ZeffStudio.Framework.Tweening",

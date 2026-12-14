@@ -86,4 +86,50 @@ namespace ZeffStudio.Framework.Save
         int ToVersion { get; }
         string MigratePayload(string payloadJson);
     }
+
+    /// <summary>
+    /// Snapshot metadata describing a discovered save slot without deserializing its game payload.
+    /// </summary>
+    public readonly struct SaveSlotInfo
+    {
+        public string SlotKey { get; }
+        public bool HasPrimary { get; }
+        public bool HasBackup { get; }
+        public int Version { get; }
+        public string SavedAtUtc { get; }
+        public DateTime? LastModifiedUtc { get; }
+        public bool IsTamperedOrUnreadable { get; }
+        public string ErrorMessage { get; }
+
+        public bool Exists => HasPrimary || HasBackup;
+
+        public SaveSlotInfo(
+            string slotKey,
+            bool hasPrimary,
+            bool hasBackup,
+            int version,
+            string savedAtUtc,
+            DateTime? lastModifiedUtc,
+            bool isTamperedOrUnreadable,
+            string errorMessage)
+        {
+            SlotKey = slotKey;
+            HasPrimary = hasPrimary;
+            HasBackup = hasBackup;
+            Version = version;
+            SavedAtUtc = savedAtUtc;
+            LastModifiedUtc = lastModifiedUtc;
+            IsTamperedOrUnreadable = isTamperedOrUnreadable;
+            ErrorMessage = errorMessage;
+        }
+    }
+
+    /// <summary>
+    /// Optional capability implemented by storage backends that can enumerate existing save slots.
+    /// </summary>
+    public interface ISaveSlotEnumerableStorage : ISaveStorage
+    {
+        System.Collections.Generic.IReadOnlyList<string> EnumerateSlotKeys();
+        bool TryGetLastModifiedUtc(string slotKey, out DateTime lastModifiedUtc);
+    }
 }

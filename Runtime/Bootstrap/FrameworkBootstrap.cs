@@ -21,6 +21,8 @@ namespace ZeffStudio.Framework.Bootstrap
 
         [Header("Diagnostics")]
         [SerializeField] private FrameworkLogLevel logLevel = FrameworkLogLevel.Warning;
+        [SerializeField] private bool enableInGameDebugOverlay;
+        [SerializeField] private KeyCode debugOverlayToggleKey = KeyCode.BackQuote;
 
         [Header("Audio Configuration & Existing Scene Sources (Optional)")]
         [SerializeField] private AudioConfig audioConfig;
@@ -38,6 +40,8 @@ namespace ZeffStudio.Framework.Bootstrap
         private FrameworkServices _services;
         private GameObject _poolsRoot;
         private GameObject _generatedUiRoot;
+        private Diagnostics.InGameDebugOverlay _debugOverlay;
+        private System.IDisposable _diagnosticsBridgeHandle;
         private System.IDisposable _audioAutoSaveHandle;
         private System.IDisposable _uiInputBridgeHandle;
 
@@ -88,6 +92,18 @@ namespace ZeffStudio.Framework.Bootstrap
         private void OnDestroy()
         {
             SceneManager.sceneUnloaded -= HandleSceneUnloaded;
+
+            if (_diagnosticsBridgeHandle != null)
+            {
+                _diagnosticsBridgeHandle.Dispose();
+                _diagnosticsBridgeHandle = null;
+            }
+
+            if (_debugOverlay != null)
+            {
+                Destroy(_debugOverlay);
+                _debugOverlay = null;
+            }
 
             if (_uiInputBridgeHandle != null)
             {
@@ -153,6 +169,14 @@ namespace ZeffStudio.Framework.Bootstrap
                 logLevel: logLevel,
                 instanceName: gameObject.name,
                 uiRoot: resolvedUiRoot);
+
+            _diagnosticsBridgeHandle = FrameworkDiagnosticsBridge.Attach(_services);
+            if (enableInGameDebugOverlay)
+            {
+                _debugOverlay = gameObject.AddComponent<Diagnostics.InGameDebugOverlay>();
+                _debugOverlay.ToggleKey = debugOverlayToggleKey;
+                _debugOverlay.Initialize(_services.Diagnostics, initialVisibility: false);
+            }
 
             if (blockUiInputDuringTransitions)
             {

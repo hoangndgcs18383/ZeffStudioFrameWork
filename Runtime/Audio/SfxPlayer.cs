@@ -151,6 +151,32 @@ namespace ZeffStudio.Framework.Audio
             return Task.FromResult(AudioPlaybackHandle.Invalid);
         }
 
+        public Task<AudioPlaybackHandle> PlayCueAttachedAsync(
+            AudioCue cue,
+            Transform followTarget,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            if (cue == null)
+            {
+                throw new ArgumentNullException(nameof(cue));
+            }
+
+            SfxPlayOptions options = SfxPlayOptions.FromCueAttached(cue, followTarget);
+            if (cue.HasDirectClip)
+            {
+                return Task.FromResult(Play(cue.directClip, options));
+            }
+
+            if (cue.HasAddressableClip)
+            {
+                return PlayAsync(cue.addressableClip, options, cancellationToken);
+            }
+
+            _logger.Warning(LogModule, $"AudioCue '{cue.name}' has neither a directClip nor a valid addressableClip.");
+            return Task.FromResult(AudioPlaybackHandle.Invalid);
+        }
+
         /// <summary>
         /// Callback-driven Addressables SFX play entry point shared by Task API and optional UniTask extensions.
         /// </summary>
@@ -310,6 +336,19 @@ namespace ZeffStudio.Framework.Audio
                     continue;
                 }
 
+                // Follow 3D moving target while alive; stop tracking cleanly if destroyed.
+                if (playback.TrackFollowTarget)
+                {
+                    if (playback.FollowTarget != null)
+                    {
+                        playback.Source.Position = playback.FollowTarget.position;
+                    }
+                    else
+                    {
+                        playback.TrackFollowTarget = false;
+                    }
+                }
+
                 // Never return a paused or actively playing source.
                 if (playback.IsPaused || playback.Source.IsPlaying)
                 {
@@ -426,7 +465,11 @@ namespace ZeffStudio.Framework.Audio
             source.MinDistance = Mathf.Max(0.01f, options.MinDistance);
             source.MaxDistance = Mathf.Max(source.MinDistance, options.MaxDistance);
 
-            if (options.UseWorldPosition)
+            if (options.FollowTarget != null)
+            {
+                source.Position = options.FollowTarget.position;
+            }
+            else if (options.UseWorldPosition)
             {
                 source.Position = options.WorldPosition;
             }
@@ -446,7 +489,8 @@ namespace ZeffStudio.Framework.Audio
                 voiceKey,
                 clip != null ? clip.name : string.Empty,
                 baseVolume,
-                options.Loop));
+                options.Loop,
+                options.FollowTarget));
 
             return new AudioPlaybackHandle(this, playbackId);
         }
@@ -516,6 +560,8 @@ namespace ZeffStudio.Framework.Audio
             public readonly string ClipName;
             public readonly float BaseVolume;
             public readonly bool IsLooping;
+            public readonly Transform FollowTarget;
+            public bool TrackFollowTarget;
             public bool IsPaused;
 
             public ActivePlayback(
@@ -525,7 +571,8 @@ namespace ZeffStudio.Framework.Audio
                 object voiceGroupKey,
                 string clipName,
                 float baseVolume,
-                bool isLooping)
+                bool isLooping,
+                Transform followTarget)
             {
                 PlaybackId = playbackId;
                 Source = source;
@@ -534,6 +581,8 @@ namespace ZeffStudio.Framework.Audio
                 ClipName = clipName;
                 BaseVolume = baseVolume;
                 IsLooping = isLooping;
+                FollowTarget = followTarget;
+                TrackFollowTarget = followTarget != null;
             }
         }
     }

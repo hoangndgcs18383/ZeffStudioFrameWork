@@ -4,6 +4,9 @@
   "references": [
     "Unity.Addressables",
     "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Diagnostics",
+    "ZeffStudio.Framework.Analytics",
+    "ZeffStudio.Framework.Networking",
     "ZeffStudio.Framework.Observables",
     "ZeffStudio.Framework.Messaging",
     "ZeffStudio.Framework.Save",

@@ -1,0 +1,16 @@
+{
+  "name": "ZeffStudio.Framework.Diagnostics",
+  "rootNamespace": "ZeffStudio.Framework.Diagnostics",
+  "references": [
+    "ZeffStudio.Framework.Common"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

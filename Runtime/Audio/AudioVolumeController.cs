@@ -5,14 +5,19 @@ using UnityEngine.Audio;
 namespace ZeffStudio.Framework.Audio
 {
     /// <summary>
-    /// Thin abstraction over <see cref="AudioMixer.SetFloat"/> for deterministic unit testing.
+    /// Thin abstraction over <see cref="AudioMixer.SetFloat"/> and snapshot transitions for deterministic unit testing.
     /// </summary>
     public interface IAudioMixerSink
     {
         bool SetFloat(string parameterName, float valueDb);
     }
 
-    internal sealed class UnityAudioMixerSink : IAudioMixerSink
+    public interface IAudioMixerSnapshotSink
+    {
+        bool TransitionToSnapshot(string snapshotName, float transitionSeconds);
+    }
+
+    internal sealed class UnityAudioMixerSink : IAudioMixerSink, IAudioMixerSnapshotSink
     {
         private readonly AudioMixer _mixer;
 
@@ -29,6 +34,23 @@ namespace ZeffStudio.Framework.Audio
             }
 
             return _mixer.SetFloat(parameterName, valueDb);
+        }
+
+        public bool TransitionToSnapshot(string snapshotName, float transitionSeconds)
+        {
+            if (_mixer == null || string.IsNullOrEmpty(snapshotName))
+            {
+                return false;
+            }
+
+            AudioMixerSnapshot snapshot = _mixer.FindSnapshot(snapshotName);
+            if (snapshot == null)
+            {
+                return false;
+            }
+
+            snapshot.TransitionTo(Mathf.Max(0f, transitionSeconds));
+            return true;
         }
     }
 
@@ -207,6 +229,32 @@ namespace ZeffStudio.Framework.Audio
 
             _sfxMuted = muted;
             ApplyAndNotify();
+        }
+
+        public bool TransitionToSnapshot(AudioMixerSnapshot snapshot, float transitionSeconds = 0.25f)
+        {
+            if (snapshot == null)
+            {
+                return false;
+            }
+
+            snapshot.TransitionTo(Mathf.Max(0f, transitionSeconds));
+            return true;
+        }
+
+        public bool TransitionToSnapshot(string snapshotName, float transitionSeconds = 0.25f)
+        {
+            if (string.IsNullOrEmpty(snapshotName))
+            {
+                return false;
+            }
+
+            if (_mixerSink is IAudioMixerSnapshotSink snapshotSink)
+            {
+                return snapshotSink.TransitionToSnapshot(snapshotName, Mathf.Max(0f, transitionSeconds));
+            }
+
+            return false;
         }
 
         /// <summary>

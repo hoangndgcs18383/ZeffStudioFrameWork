@@ -1,0 +1,16 @@
+{
+  "name": "ZeffStudio.Framework.Networking",
+  "rootNamespace": "ZeffStudio.Framework.Networking",
+  "references": [
+    "ZeffStudio.Framework.Common"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

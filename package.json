@@ -1,8 +1,8 @@
 {
   "name": "com.zeffstudio.framework",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "displayName": "Zeff Studio Framework",
-  "description": "Shared Unity framework providing explicit-ownership Addressables, Pooling, Music/SFX Audio, Messaging, Atomic Versioned Save, SceneFlow, Layered UI (Dialogs & Toasts), Time/Pause Leases & Timers, Async StateMachine, Observables, Input Routing Leases, Data Table Registry, Async Sequencing, Localization, RedDot Tree, Procedural Tweening, and 10-style UI Toolkit Editor tools with optional UniTask support.",
+  "description": "Shared Unity framework providing explicit-ownership Addressables, Pooling, Music/SFX Audio (3D Follow, Playlist, Snapshots), Messaging, Atomic Versioned Encrypted Save (Multi-slot), SceneFlow, Layered UI (Dialogs & Toasts), Time/Pause Leases & Timers, Async StateMachine, Observables, Input Routing Leases, Data Table Registry, Async Sequencing, Localization, RedDot Tree, Procedural Tweening, HTTP Networking (TextureLease), Analytics & Breadcrumbs, In-Game Debug Overlay, and 10-style UI Toolkit Editor tools with optional UniTask support.",
   "unity": "2022.3",
   "license": "MIT",
   "keywords": [
@@ -13,6 +13,7 @@
     "audio",
     "messaging",
     "save",
+    "encryption",
     "sceneflow",
     "ui",
     "dialog",
@@ -26,6 +27,9 @@
     "localization",
     "reddot",
     "tweening",
+    "networking",
+    "analytics",
+    "diagnostics",
     "unitask",
     "editor-tools"
   ],
@@ -37,6 +41,11 @@
       "displayName": "Basic Usage",
       "description": "Example MonoBehaviour setup showing Bootstrap, Addressables leases, AddressablesPrefabPool, MusicPlayer, SfxPlayer, and Task/UniTask switching via ZEFF_UNITASK.",
       "path": "Samples~/BasicUsage"
+    },
+    {
+      "displayName": "Mini Game Flow",
+      "description": "End-to-end sample demonstrating AsyncStateMachine, Time pause leases, Input routing, Encrypted Multi-slot Save, Audio Playlist/3D Follow/Ducking, Localization, RedDot, UI Dialog/Toasts, Tweening, HTTP TextureLease, Analytics, and In-Game Debug Overlay.",
+      "path": "Samples~/MiniGameFlow"
     }
   ]
 }

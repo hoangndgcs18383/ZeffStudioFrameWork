@@ -446,7 +446,7 @@ namespace ZeffStudio.Framework.Editor
             right.style.flexDirection = FlexDirection.Row;
             right.style.alignItems = Align.Center;
 
-            var ver = new Label("v0.6.0");
+            var ver = new Label("v0.7.0");
             ver.style.fontSize = 11f;
             ver.style.color = _pal.SubText;
             ver.style.marginRight = 10f;
@@ -835,7 +835,7 @@ namespace ZeffStudio.Framework.Editor
             SetRadius(hero, 10f);
             SetPadding(hero, 18f, 18f, 16f, 16f);
             hero.style.marginRight = 10f;
-            var k = new Label("KHỞI ĐỘNG NHANH  •  v0.6.0");
+            var k = new Label("KHỞI ĐỘNG NHANH  •  v0.7.0");
             k.style.fontSize = 10.5f;
             k.style.unityFontStyleAndWeight = FontStyle.Bold;
             k.style.color = _pal.Accent;
@@ -1470,7 +1470,7 @@ namespace ZeffStudio.Framework.Editor
             pathLbl.style.color = _pal.Accent;
             crumb.Add(pathLbl);
 
-            var modeLbl = new Label($"[backend: {(AsyncBackendInfo.IsUniTaskEnabled ? "unitask" : "task")}]  [v0.6.0]");
+            var modeLbl = new Label($"[backend: {(AsyncBackendInfo.IsUniTaskEnabled ? "unitask" : "task")}]  [v0.7.0]");
             modeLbl.style.fontSize = 11f;
             modeLbl.style.color = _pal.SubText;
             crumb.Add(modeLbl);

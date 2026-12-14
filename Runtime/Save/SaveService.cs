@@ -75,6 +75,136 @@ namespace ZeffStudio.Framework.Save
             }
         }
 
+        public IReadOnlyList<SaveSlotInfo> ListSlots(string prefix = null)
+        {
+            if (!(_storage is ISaveSlotEnumerableStorage enumerable))
+            {
+                return Array.Empty<SaveSlotInfo>();
+            }
+
+            IReadOnlyList<string> keys;
+            lock (_ioLock)
+            {
+                keys = enumerable.EnumerateSlotKeys();
+            }
+
+            var results = new List<SaveSlotInfo>(keys.Count);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string key = keys[i];
+                if (!string.IsNullOrEmpty(prefix) && !key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                results.Add(GetSlotInfo(key));
+            }
+
+            return results;
+        }
+
+        public SaveSlotInfo GetSlotInfo(string slotKey)
+        {
+            AtomicFileSaveStorage.ValidateSlotKey(slotKey);
+            string primaryRaw;
+            string primaryErr;
+            string backupRaw = null;
+            string backupErr = null;
+            bool hasPrimary;
+            bool hasBackup;
+            DateTime? modifiedUtc = null;
+
+            lock (_ioLock)
+            {
+                hasPrimary = _storage.TryReadPrimary(slotKey, out primaryRaw, out primaryErr);
+                hasBackup = _storage.TryReadBackup(slotKey, out backupRaw, out backupErr);
+
+                if (_storage is ISaveSlotEnumerableStorage enumerable
+                    && enumerable.TryGetLastModifiedUtc(slotKey, out DateTime ts))
+                {
+                    modifiedUtc = ts;
+                }
+            }
+
+            bool physicalPrimary = hasPrimary || !string.IsNullOrEmpty(primaryErr);
+            bool physicalBackup = hasBackup || !string.IsNullOrEmpty(backupErr);
+
+            string envelopeJson = hasPrimary ? primaryRaw : (hasBackup ? backupRaw : null);
+            if (!string.IsNullOrEmpty(envelopeJson))
+            {
+                if (_serializer.TryDeserialize(envelopeJson, out SaveEnvelope envelope, out string envErr)
+                    && envelope != null
+                    && envelope.version >= 1)
+                {
+                    return new SaveSlotInfo(
+                        slotKey,
+                        hasPrimary: physicalPrimary,
+                        hasBackup: physicalBackup,
+                        version: envelope.version,
+                        savedAtUtc: envelope.savedAtUtc,
+                        lastModifiedUtc: modifiedUtc,
+                        isTamperedOrUnreadable: false,
+                        errorMessage: null);
+                }
+
+                return new SaveSlotInfo(
+                    slotKey,
+                    hasPrimary: physicalPrimary,
+                    hasBackup: physicalBackup,
+                    version: 0,
+                    savedAtUtc: null,
+                    lastModifiedUtc: modifiedUtc,
+                    isTamperedOrUnreadable: true,
+                    errorMessage: envErr ?? "Invalid save envelope.");
+            }
+
+            bool unreadable = !string.IsNullOrEmpty(primaryErr) || !string.IsNullOrEmpty(backupErr);
+            return new SaveSlotInfo(
+                slotKey,
+                hasPrimary: physicalPrimary,
+                hasBackup: physicalBackup,
+                version: 0,
+                savedAtUtc: null,
+                lastModifiedUtc: modifiedUtc,
+                isTamperedOrUnreadable: unreadable,
+                errorMessage: primaryErr ?? backupErr);
+        }
+
+        public bool CopySlot(string sourceSlotKey, string destinationSlotKey)
+        {
+            AtomicFileSaveStorage.ValidateSlotKey(sourceSlotKey);
+            AtomicFileSaveStorage.ValidateSlotKey(destinationSlotKey);
+            if (string.Equals(sourceSlotKey, destinationSlotKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            lock (_ioLock)
+            {
+                if (!_storage.TryReadPrimary(sourceSlotKey, out string content, out string err)
+                    && !_storage.TryReadBackup(sourceSlotKey, out content, out err))
+                {
+                    if (!string.IsNullOrEmpty(err))
+                    {
+                        _logger.Warning(LogModule, $"CopySlot failed reading '{sourceSlotKey}': {err}");
+                    }
+
+                    return false;
+                }
+
+                try
+                {
+                    _storage.WriteAtomic(destinationSlotKey, content);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(LogModule, $"CopySlot failed writing '{destinationSlotKey}': {ex.Message}");
+                    return false;
+                }
+            }
+        }
+
         public bool Save<T>(string slotKey, T data, int schemaVersion = 1, bool prettyPrint = false)
         {
             AtomicFileSaveStorage.ValidateSlotKey(slotKey);

@@ -43,6 +43,7 @@ namespace ZeffStudio.Framework.Audio
         private bool _isDisposed;
 
         public bool IsPlaying => !_isDisposed && _activeChannel.Source.IsPlaying;
+        public bool HasActiveClip => !_isDisposed && _activeChannel.HasClip;
         public bool IsPaused => _isPaused;
         public bool IsCrossfading => _fadingOutChannel.IsFadingOut;
         public float CurrentDuckMultiplier => _currentDuckMultiplier;

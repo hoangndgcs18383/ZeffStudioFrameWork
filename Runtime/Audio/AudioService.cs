@@ -32,6 +32,7 @@ namespace ZeffStudio.Framework.Audio
 
         public AudioVolumeController Volume { get; }
         public MusicPlayer Music { get; }
+        public MusicPlaylistPlayer Playlist { get; }
         public SfxPlayer Sfx { get; }
         public bool IsDisposed => _isDisposed;
 
@@ -78,6 +79,7 @@ namespace ZeffStudio.Framework.Audio
                 new UnityAudioSourceAdapter(musicB),
                 defaultFade,
                 logger);
+            Playlist = new MusicPlaylistPlayer(Music, logger);
 
             PooledAudioSource sfxTemplate = hostOptions?.ExistingSfxSourcePrefab;
             if (sfxTemplate == null)
@@ -159,6 +161,7 @@ namespace ZeffStudio.Framework.Audio
         {
             Volume = volumeController ?? throw new ArgumentNullException(nameof(volumeController));
             Music = musicPlayer ?? throw new ArgumentNullException(nameof(musicPlayer));
+            Playlist = new MusicPlaylistPlayer(Music);
             Sfx = sfxPlayer ?? throw new ArgumentNullException(nameof(sfxPlayer));
         }
 
@@ -170,6 +173,7 @@ namespace ZeffStudio.Framework.Audio
             }
 
             Music.Tick(unscaledDeltaTime);
+            Playlist.Tick(unscaledDeltaTime);
             Sfx.Tick(unscaledDeltaTime);
         }
 
@@ -186,6 +190,7 @@ namespace ZeffStudio.Framework.Audio
                 _poolRegistry?.Unregister(_sfxSourcePool);
             }
 
+            Playlist.Stop(fadeOutSeconds: 0f);
             Sfx.Dispose();
             Music.Dispose();
 

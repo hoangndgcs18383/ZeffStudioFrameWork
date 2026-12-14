@@ -27,6 +27,7 @@ namespace ZeffStudio.Framework.Audio
         public float SpatialBlend;
         public bool UseWorldPosition;
         public Vector3 WorldPosition;
+        public Transform FollowTarget;
         public float MinDistance;
         public float MaxDistance;
         public AudioMixerGroup MixerGroupOverride;
@@ -42,6 +43,7 @@ namespace ZeffStudio.Framework.Audio
             SpatialBlend = 0f,
             UseWorldPosition = false,
             WorldPosition = Vector3.zero,
+            FollowTarget = null,
             MinDistance = 1f,
             MaxDistance = 500f,
             MixerGroupOverride = null,
@@ -65,6 +67,7 @@ namespace ZeffStudio.Framework.Audio
                 SpatialBlend = cue.spatialBlend,
                 UseWorldPosition = worldPosition.HasValue,
                 WorldPosition = worldPosition ?? Vector3.zero,
+                FollowTarget = null,
                 MinDistance = cue.minDistance,
                 MaxDistance = cue.maxDistance,
                 MixerGroupOverride = cue.mixerGroupOverride,
@@ -72,6 +75,18 @@ namespace ZeffStudio.Framework.Audio
                 MaxConcurrentVoices = cue.maxConcurrentVoices,
                 CooldownSeconds = cue.cooldownSeconds
             };
+        }
+
+        public static SfxPlayOptions FromCueAttached(AudioCue cue, Transform followTarget)
+        {
+            SfxPlayOptions options = FromCue(cue, null);
+            options.FollowTarget = followTarget;
+            if (followTarget != null && options.SpatialBlend <= 0f)
+            {
+                options.SpatialBlend = 1f;
+            }
+
+            return options;
         }
     }
 

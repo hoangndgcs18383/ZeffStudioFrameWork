@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using ZeffStudio.Framework.Addressables;
+using ZeffStudio.Framework.Analytics;
 using ZeffStudio.Framework.Audio;
 using ZeffStudio.Framework.Common;
 using ZeffStudio.Framework.Data;
+using ZeffStudio.Framework.Diagnostics;
 using ZeffStudio.Framework.InputRouting;
 using ZeffStudio.Framework.Localization;
 using ZeffStudio.Framework.Messaging;
+using ZeffStudio.Framework.Networking;
 using ZeffStudio.Framework.Pooling;
 using ZeffStudio.Framework.RedDot;
 using ZeffStudio.Framework.Save;
@@ -25,35 +28,41 @@ namespace ZeffStudio.Framework.Bootstrap
     /// <para>
     /// Creation order (dependencies first):
     /// 1. <see cref="Events"/>
-    /// 2. <see cref="Save"/>
-    /// 3. <see cref="RedDot"/>
-    /// 4. <see cref="Time"/>
-    /// 5. <see cref="Tweens"/> (depends on Time)
-    /// 6. <see cref="Input"/>
-    /// 7. <see cref="Sequences"/> (depends on Time)
-    /// 8. <see cref="Addressables"/>
-    /// 9. <see cref="Localization"/> (depends on Addressables)
-    /// 10. <see cref="Data"/> (depends on Addressables)
-    /// 11. <see cref="Pools"/> (depends on Addressables)
-    /// 12. <see cref="Audio"/> (depends on Addressables and Pools)
-    /// 13. <see cref="SceneFlow"/> (depends on Pools)
-    /// 14. <see cref="UI"/> (depends on Addressables)
+    /// 2. <see cref="Diagnostics"/> (captures logs for in-game overlay)
+    /// 3. <see cref="Analytics"/>
+    /// 4. <see cref="Save"/>
+    /// 5. <see cref="RedDot"/>
+    /// 6. <see cref="Time"/>
+    /// 7. <see cref="Tweens"/> (depends on Time)
+    /// 8. <see cref="Input"/>
+    /// 9. <see cref="Sequences"/> (depends on Time)
+    /// 10. <see cref="Network"/>
+    /// 11. <see cref="Addressables"/>
+    /// 12. <see cref="Localization"/> (depends on Addressables)
+    /// 13. <see cref="Data"/> (depends on Addressables)
+    /// 14. <see cref="Pools"/> (depends on Addressables)
+    /// 15. <see cref="Audio"/> (depends on Addressables and Pools)
+    /// 16. <see cref="SceneFlow"/> (depends on Pools)
+    /// 17. <see cref="UI"/> (depends on Addressables)
     /// </para>
     /// <para>
     /// Disposal order (strict reverse):
     /// 1. <see cref="UI"/> (releases active, dialog, pooled &amp; toast leases before Addressables shuts down)
     /// 2. <see cref="SceneFlow"/> (releases tracked scene handles while Pools &amp; Addressables are alive)
-    /// 3. <see cref="Audio"/> (stops playback, returns SFX sources, releases audio clip leases)
+    /// 3. <see cref="Audio"/> (stops playback/playlist, returns SFX sources, releases audio clip leases)
     /// 4. <see cref="Pools"/> (destroys active &amp; idle instances, releases Addressables prefab leases)
     /// 5. <see cref="Data"/> (releases loaded data table Addressables leases before Addressables shuts down)
     /// 6. <see cref="Localization"/> (releases active/fallback locale Addressables leases before Addressables shuts down)
     /// 7. <see cref="Addressables"/> (cancels in-flight loads, releases remaining tracked leases)
-    /// 8. <see cref="Sequences"/> (cancels queued &amp; active sequence commands before Time shuts down)
-    /// 9. <see cref="Input"/> (resets channels and disposes block/context observables)
-    /// 10. <see cref="Tweens"/> (cancels active tweens before Time shuts down)
-    /// 11. <see cref="Time"/> (cancels timers, resets timeScale &amp; releases pause locks)
-    /// 12. <see cref="RedDot"/> (clears badge nodes and reactive listeners)
-    /// 13. <see cref="Events"/> (clears subscriptions so listeners are released)
+    /// 8. <see cref="Network"/> (aborts in-flight HTTP requests, destroys cached/active TextureLeases)
+    /// 9. <see cref="Sequences"/> (cancels queued &amp; active sequence commands before Time shuts down)
+    /// 10. <see cref="Input"/> (resets channels and disposes block/context observables)
+    /// 11. <see cref="Tweens"/> (cancels active tweens before Time shuts down)
+    /// 12. <see cref="Time"/> (cancels timers, resets timeScale &amp; releases pause locks)
+    /// 13. <see cref="RedDot"/> (clears badge nodes and reactive listeners)
+    /// 14. <see cref="Analytics"/> (clears pending queue, breadcrumbs &amp; providers)
+    /// 15. <see cref="Diagnostics"/> (clears sections, commands &amp; log ring buffer)
+    /// 16. <see cref="Events"/> (clears subscriptions so listeners are released)
     /// </para>
     /// No runtime Singleton is exposed; inject or hold a reference to this instance explicitly.
     /// </summary>
@@ -64,12 +73,15 @@ namespace ZeffStudio.Framework.Bootstrap
         public string InstanceName { get; }
         public FrameworkLogger Logger { get; }
         public EventBus Events { get; }
+        public DiagnosticsOverlayService Diagnostics { get; }
+        public AnalyticsService Analytics { get; }
         public SaveService Save { get; }
         public RedDotService RedDot { get; }
         public TimeService Time { get; }
         public TweenService Tweens { get; }
         public InputContextService Input { get; }
         public AsyncCommandQueue Sequences { get; }
+        public HttpClientService Network { get; }
         public AddressablesAssetLoader Addressables { get; }
         public LocalizationService Localization { get; }
         public DataRegistry Data { get; }
@@ -92,51 +104,61 @@ namespace ZeffStudio.Framework.Bootstrap
             Transform uiRoot = null,
             IUIViewHostAdapter uiHostAdapter = null,
             ITimeScaleSink timeScaleSink = null,
-            InputChannelMask baseInputChannels = InputChannelMask.All)
+            InputChannelMask baseInputChannels = InputChannelMask.All,
+            IHttpTransport httpTransport = null)
         {
             InstanceName = string.IsNullOrEmpty(instanceName) ? "Default" : instanceName;
-            Logger = new FrameworkLogger(logLevel, logSink);
+
+            var logBuffer = new DiagnosticsLogBuffer(128, logSink);
+            Diagnostics = new DiagnosticsOverlayService(frameSampleWindow: 60, logBuffer: logBuffer);
+            Logger = new FrameworkLogger(logLevel, logBuffer);
 
             // 1. Messaging (no internal dependencies)
             Events = new EventBus(Logger);
 
-            // 2. Save (no internal dependencies)
+            // 3. Analytics & Breadcrumbs (no internal dependencies)
+            Analytics = new AnalyticsService(Logger);
+
+            // 4. Save (no internal dependencies)
             Save = new SaveService(saveStorage, null, Logger);
 
-            // 3. Red Dot tree (depends on Observables)
+            // 5. Red Dot tree (depends on Observables)
             RedDot = new RedDotService(Logger);
 
-            // 4. Time (no internal dependencies)
+            // 6. Time (no internal dependencies)
             Time = new TimeService(timeScaleSink, Logger);
 
-            // 5. Tweening (depends on Time)
+            // 7. Tweening (depends on Time)
             Tweens = new TweenService(Time, Logger);
 
-            // 6. Input (depends on Observables)
+            // 8. Input (depends on Observables)
             Input = new InputContextService(baseInputChannels, Logger);
 
-            // 7. Sequencing (depends on Time)
+            // 9. Sequencing (depends on Time)
             Sequences = new AsyncCommandQueue(Time, Logger);
 
-            // 8. Addressables (no internal dependencies)
+            // 10. Networking (no internal dependencies)
+            Network = new HttpClientService(httpTransport, Logger);
+
+            // 11. Addressables (no internal dependencies)
             Addressables = new AddressablesAssetLoader(addressablesBackend, Logger);
 
-            // 9. Localization (depends on Addressables & Observables)
+            // 12. Localization (depends on Addressables & Observables)
             Localization = new LocalizationService(Addressables, Logger);
 
-            // 10. Data Registry (depends on Addressables)
+            // 13. Data Registry (depends on Addressables)
             Data = new DataRegistry(Addressables, Logger);
 
-            // 11. Pooling (depends on Addressables)
+            // 14. Pooling (depends on Addressables)
             Pools = new PoolRegistry(Addressables, defaultPoolContainerRoot, Logger);
 
-            // 12. Audio (depends on Addressables & Pooling)
+            // 15. Audio (depends on Addressables & Pooling)
             Audio = new AudioService(Addressables, audioConfig, audioHostOptions, Pools, Logger);
 
-            // 13. SceneFlow (depends on Pools)
+            // 16. SceneFlow (depends on Pools)
             SceneFlow = new SceneFlowService(Pools, sceneBackend, Logger);
 
-            // 14. UI (depends on Addressables)
+            // 17. UI (depends on Addressables)
             UI = new UIManager(Addressables, uiRoot, uiHostAdapter, Logger);
 
             FrameworkDebugRegistry.Register(this);
@@ -144,7 +166,7 @@ namespace ZeffStudio.Framework.Bootstrap
 
         /// <summary>
         /// Custom/test constructor accepting pre-built services in explicit ownership order.
-        /// Optional Batch 1/2/4/5 services default to fresh instances when omitted.
+        /// Optional Batch 1/2/4/5/6 services default to fresh instances when omitted.
         /// </summary>
         public FrameworkServices(
             FrameworkLogger logger,
@@ -162,17 +184,23 @@ namespace ZeffStudio.Framework.Bootstrap
             DataRegistry data = null,
             RedDotService redDot = null,
             TweenService tweens = null,
-            LocalizationService localization = null)
+            LocalizationService localization = null,
+            DiagnosticsOverlayService diagnostics = null,
+            AnalyticsService analytics = null,
+            HttpClientService network = null)
         {
             InstanceName = string.IsNullOrEmpty(instanceName) ? "Custom" : instanceName;
             Logger = logger ?? new FrameworkLogger();
             Events = events ?? new EventBus(Logger);
+            Diagnostics = diagnostics ?? new DiagnosticsOverlayService();
+            Analytics = analytics ?? new AnalyticsService(Logger);
             Save = save ?? new SaveService(logger: Logger);
             RedDot = redDot ?? new RedDotService(Logger);
             Time = time ?? new TimeService(logger: Logger);
             Tweens = tweens ?? new TweenService(Time, Logger);
             Input = input ?? new InputContextService(logger: Logger);
             Sequences = sequences ?? new AsyncCommandQueue(Time, Logger);
+            Network = network ?? new HttpClientService(logger: Logger);
             Addressables = addressables ?? throw new ArgumentNullException(nameof(addressables));
             Localization = localization ?? new LocalizationService(Addressables, Logger);
             Data = data ?? new DataRegistry(Addressables, Logger);
@@ -193,6 +221,7 @@ namespace ZeffStudio.Framework.Bootstrap
                 return;
             }
 
+            Diagnostics.Tick(unscaledDeltaTime);
             Time.Tick(unscaledDeltaTime);
             Tweens.Tick(unscaledDeltaTime);
             Addressables.Tick(unscaledDeltaTime);
@@ -222,7 +251,8 @@ namespace ZeffStudio.Framework.Bootstrap
             FrameworkDebugRegistry.Unregister(this);
 
             // Strict reverse dependency teardown:
-            // UI -> SceneFlow -> Audio -> Pools -> Data -> Localization -> Addressables -> Sequences -> Input -> Tweens -> Time -> RedDot -> Events.
+            // UI -> SceneFlow -> Audio -> Pools -> Data -> Localization -> Addressables -> Network ->
+            // Sequences -> Input -> Tweens -> Time -> RedDot -> Analytics -> Diagnostics -> Events.
             UI.Dispose();
             SceneFlow.Dispose();
             Audio.Dispose();
@@ -230,11 +260,14 @@ namespace ZeffStudio.Framework.Bootstrap
             Data.Dispose();
             Localization.Dispose();
             Addressables.Dispose();
+            Network.Dispose();
             Sequences.Dispose();
             Input.Dispose();
             Tweens.Dispose();
             Time.Dispose();
             RedDot.Dispose();
+            Analytics.Dispose();
+            Diagnostics.Dispose();
             Events.Dispose();
         }
     }
