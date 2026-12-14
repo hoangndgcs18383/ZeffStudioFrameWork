@@ -1,0 +1,28 @@
+{
+  "name": "ZeffStudio.Framework.Tests",
+  "rootNamespace": "ZeffStudio.Framework.Tests",
+  "references": [
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "Unity.Addressables",
+    "Unity.ResourceManager",
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables",
+    "ZeffStudio.Framework.Pooling",
+    "ZeffStudio.Framework.Audio",
+    "ZeffStudio.Framework.Bootstrap"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

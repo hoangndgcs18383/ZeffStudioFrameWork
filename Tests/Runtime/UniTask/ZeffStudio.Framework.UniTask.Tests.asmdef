@@ -1,0 +1,38 @@
+{
+  "name": "ZeffStudio.Framework.UniTask.Tests",
+  "rootNamespace": "ZeffStudio.Framework.Tests.UniTaskIntegration",
+  "references": [
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "UniTask",
+    "Unity.Addressables",
+    "Unity.ResourceManager",
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables",
+    "ZeffStudio.Framework.Pooling",
+    "ZeffStudio.Framework.Audio",
+    "ZeffStudio.Framework.UniTask",
+    "ZeffStudio.Framework.Tests"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS",
+    "ZEFF_UNITASK",
+    "!ZEFF_DISABLE_UNITASK"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "2.0.0",
+      "define": "ZEFF_UNITASK"
+    }
+  ],
+  "noEngineReferences": false
+}

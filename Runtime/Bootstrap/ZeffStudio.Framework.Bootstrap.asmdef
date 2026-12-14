@@ -1,0 +1,19 @@
+{
+  "name": "ZeffStudio.Framework.Bootstrap",
+  "rootNamespace": "ZeffStudio.Framework.Bootstrap",
+  "references": [
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables",
+    "ZeffStudio.Framework.Pooling",
+    "ZeffStudio.Framework.Audio"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

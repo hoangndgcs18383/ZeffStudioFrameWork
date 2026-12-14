@@ -1,0 +1,20 @@
+{
+  "name": "ZeffStudio.Framework.Common",
+  "rootNamespace": "ZeffStudio.Framework.Common",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "2.0.0",
+      "define": "ZEFF_UNITASK"
+    }
+  ],
+  "noEngineReferences": false
+}

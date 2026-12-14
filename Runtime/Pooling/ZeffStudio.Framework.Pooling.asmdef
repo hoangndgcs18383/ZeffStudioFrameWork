@@ -1,0 +1,17 @@
+{
+  "name": "ZeffStudio.Framework.Pooling",
+  "rootNamespace": "ZeffStudio.Framework.Pooling",
+  "references": [
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

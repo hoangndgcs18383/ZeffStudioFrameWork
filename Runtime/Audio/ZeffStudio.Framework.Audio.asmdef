@@ -1,0 +1,19 @@
+{
+  "name": "ZeffStudio.Framework.Audio",
+  "rootNamespace": "ZeffStudio.Framework.Audio",
+  "references": [
+    "Unity.Addressables",
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables",
+    "ZeffStudio.Framework.Pooling"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

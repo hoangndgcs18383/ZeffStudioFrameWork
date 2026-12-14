@@ -1,0 +1,31 @@
+{
+  "name": "ZeffStudio.Framework.UniTask",
+  "rootNamespace": "ZeffStudio.Framework.UniTaskIntegration",
+  "references": [
+    "UniTask",
+    "Unity.Addressables",
+    "Unity.ResourceManager",
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables",
+    "ZeffStudio.Framework.Pooling",
+    "ZeffStudio.Framework.Audio"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "ZEFF_UNITASK",
+    "!ZEFF_DISABLE_UNITASK"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "2.0.0",
+      "define": "ZEFF_UNITASK"
+    }
+  ],
+  "noEngineReferences": false
+}

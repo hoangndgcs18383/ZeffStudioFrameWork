@@ -1,0 +1,23 @@
+{
+  "name": "ZeffStudio.Framework.Editor",
+  "rootNamespace": "ZeffStudio.Framework.Editor",
+  "references": [
+    "Unity.Addressables",
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Addressables",
+    "ZeffStudio.Framework.Pooling",
+    "ZeffStudio.Framework.Audio",
+    "ZeffStudio.Framework.Bootstrap"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
