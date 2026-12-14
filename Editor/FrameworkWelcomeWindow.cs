@@ -31,7 +31,7 @@ namespace ZeffStudio.Framework.Editor
         [SerializeField] private string _cheatSearch = string.Empty;
         [SerializeField] private bool _pickerExpanded;
 
-        private readonly bool[] _accordionOpen = new bool[8] { true, false, false, false, false, false, false, false };
+        private bool[] _accordionOpen;
         private readonly bool[] _wizardDone = new bool[4];
 
         private WelcomeStyleId _styleId;
@@ -446,7 +446,7 @@ namespace ZeffStudio.Framework.Editor
             right.style.flexDirection = FlexDirection.Row;
             right.style.alignItems = Align.Center;
 
-            var ver = new Label("v0.4.0");
+            var ver = new Label("v0.5.0");
             ver.style.fontSize = 11f;
             ver.style.color = _pal.SubText;
             ver.style.marginRight = 10f;
@@ -835,7 +835,7 @@ namespace ZeffStudio.Framework.Editor
             SetRadius(hero, 10f);
             SetPadding(hero, 18f, 18f, 16f, 16f);
             hero.style.marginRight = 10f;
-            var k = new Label("KHỞI ĐỘNG NHANH  •  v0.4.0");
+            var k = new Label("KHỞI ĐỘNG NHANH  •  v0.5.0");
             k.style.fontSize = 10.5f;
             k.style.unityFontStyleAndWeight = FontStyle.Bold;
             k.style.color = _pal.Accent;
@@ -862,8 +862,9 @@ namespace ZeffStudio.Framework.Editor
             heroRow.Add(quick);
             scroll.contentContainer.Add(heroRow);
 
-            // 8 Module Bento tiles (3-column rows)
-            for (int r = 0; r < 3; r++)
+            // Module Bento tiles (3-column rows)
+            int rows = (WelcomeStyleCatalog.Topics.Length + 2) / 3;
+            for (int r = 0; r < rows; r++)
             {
                 var row = new VisualElement();
                 row.style.flexDirection = FlexDirection.Row;
@@ -1133,6 +1134,8 @@ namespace ZeffStudio.Framework.Editor
 
         private void BuildStyle07_CheatSheetAccordions(VisualElement parent)
         {
+            EnsureAccordionArray();
+
             var top = new VisualElement();
             top.style.flexDirection = FlexDirection.Row;
             top.style.alignItems = Align.Center;
@@ -1368,6 +1371,8 @@ namespace ZeffStudio.Framework.Editor
             nodesHost.style.marginTop = 10f;
             nodesHost.style.marginBottom = 10f;
 
+            int totalTopics = WelcomeStyleCatalog.Topics.Length;
+            int cols = (totalTopics + 1) / 2;
             for (int r = 0; r < 2; r++)
             {
                 var row = new VisualElement();
@@ -1376,32 +1381,38 @@ namespace ZeffStudio.Framework.Editor
                 row.style.justifyContent = Justify.Center;
                 row.style.marginBottom = r == 0 ? 10f : 0f;
 
-                for (int c = 0; c < 4; c++)
+                for (int c = 0; c < cols; c++)
                 {
-                    int idx = r * 4 + c;
+                    int idx = r * cols + c;
+                    if (idx >= totalTopics)
+                    {
+                        break;
+                    }
+
                     GuideTopic t = WelcomeStyleCatalog.Topics[idx];
                     bool active = idx == _selectedTopic;
                     Color nodeAccent = WelcomeStyleCatalog.ParseHex(t.AccentHex, _pal.Accent);
 
                     var node = new Button(() => { _selectedTopic = idx; RebuildUI(); }) { text = $"{t.Code}  {t.ShortTitle}" };
                     node.style.backgroundImage = StyleKeyword.None;
-                    node.style.width = 148f;
-                    node.style.fontSize = 12f;
+                    node.style.width = 122f;
+                    node.style.fontSize = 11f;
+                    node.style.whiteSpace = WhiteSpace.Normal;
                     node.style.unityFontStyleAndWeight = FontStyle.Bold;
-                    SetPadding(node, 10f, 10f, 12f, 12f);
+                    SetPadding(node, 8f, 8f, 10f, 10f);
                     SetRadius(node, 7f);
                     btnColor(node, _pal.CardBg, active ? nodeAccent : _pal.Text, active ? nodeAccent : _pal.Line);
                     SetBorder(node, active ? 2f : 1f, active ? nodeAccent : _pal.Line);
                     row.Add(node);
 
-                    if (c < 3)
+                    if (c < cols - 1 && idx + 1 < totalTopics)
                     {
                         var arrow = new Label("→");
-                        arrow.style.fontSize = 14f;
+                        arrow.style.fontSize = 13f;
                         arrow.style.unityFontStyleAndWeight = FontStyle.Bold;
                         arrow.style.color = _pal.SubText;
-                        arrow.style.marginLeft = 8f;
-                        arrow.style.marginRight = 8f;
+                        arrow.style.marginLeft = 4f;
+                        arrow.style.marginRight = 4f;
                         row.Add(arrow);
                     }
                 }
@@ -1459,7 +1470,7 @@ namespace ZeffStudio.Framework.Editor
             pathLbl.style.color = _pal.Accent;
             crumb.Add(pathLbl);
 
-            var modeLbl = new Label($"[backend: {(AsyncBackendInfo.IsUniTaskEnabled ? "unitask" : "task")}]  [v0.4.0]");
+            var modeLbl = new Label($"[backend: {(AsyncBackendInfo.IsUniTaskEnabled ? "unitask" : "task")}]  [v0.5.0]");
             modeLbl.style.fontSize = 11f;
             modeLbl.style.color = _pal.SubText;
             crumb.Add(modeLbl);
@@ -1467,7 +1478,7 @@ namespace ZeffStudio.Framework.Editor
 
             ScrollView scroll = CreateVerticalScroll(parent, 18f);
 
-            // Bracket index strip [1]..[8]
+            // Bracket index strip [1]..[N]
             var jumpRow = new VisualElement();
             jumpRow.style.flexDirection = FlexDirection.Row;
             jumpRow.style.flexWrap = Wrap.Wrap;
@@ -1528,6 +1539,28 @@ namespace ZeffStudio.Framework.Editor
         // ------------------------------------------------------------------
         // Shared UI Builders
         // ------------------------------------------------------------------
+
+        private void EnsureAccordionArray()
+        {
+            int len = WelcomeStyleCatalog.Topics.Length;
+            if (_accordionOpen != null && _accordionOpen.Length == len)
+            {
+                return;
+            }
+
+            var next = new bool[len];
+            if (_accordionOpen != null)
+            {
+                int copy = Math.Min(_accordionOpen.Length, len);
+                Array.Copy(_accordionOpen, next, copy);
+            }
+            else if (len > 0)
+            {
+                next[0] = true;
+            }
+
+            _accordionOpen = next;
+        }
 
         private GuideTopic CurrentTopic()
         {

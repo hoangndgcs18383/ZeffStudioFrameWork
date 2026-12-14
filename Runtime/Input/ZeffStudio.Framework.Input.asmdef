@@ -1,0 +1,17 @@
+{
+  "name": "ZeffStudio.Framework.Input",
+  "rootNamespace": "ZeffStudio.Framework.InputRouting",
+  "references": [
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Observables"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

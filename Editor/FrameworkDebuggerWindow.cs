@@ -14,9 +14,9 @@ using ZeffStudio.Framework.SceneFlow;
 namespace ZeffStudio.Framework.Editor
 {
     /// <summary>
-    /// Modern UI Toolkit live Play Mode inspection window for Zeff Studio Framework v0.4.0.
+    /// Modern UI Toolkit live Play Mode inspection window for Zeff Studio Framework v0.5.0.
     /// Monitors Addressables leases, Pool capacities, Audio playback/ducking, SceneFlow,
-    /// UI stacks, Time/Pause leases, Timers, and EventBus subscribers with quick debug actions.
+    /// UI stacks, Time/Pause leases, Input contexts, Data Registry, Command Queue, and EventBus subscribers.
     /// Open via: Window -> Zeff Studio -> Framework Debugger.
     /// </summary>
     public sealed class FrameworkDebuggerWindow : EditorWindow
@@ -643,6 +643,85 @@ namespace ZeffStudio.Framework.Editor
             }));
             msgCard.Add(msgRow);
             _contentHost.Add(msgCard);
+
+            // Input Context
+            var inputCard = _theme.CreateCard();
+            var inputRow = new VisualElement();
+            inputRow.style.flexDirection = FlexDirection.Row;
+            inputRow.style.alignItems = Align.Center;
+            inputRow.style.justifyContent = Justify.SpaceBetween;
+            var inputTitle = new Label(
+                $"Input   •   Channels: {services.Input.CurrentChannels}   •   Contexts: {services.Input.ActiveContextLeaseCount}   •   Blocks: {services.Input.ActiveBlockLeaseCount}");
+            inputTitle.style.fontSize = 12f;
+            inputTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            inputTitle.style.color = _theme.TextPrimary;
+            inputTitle.style.whiteSpace = WhiteSpace.Normal;
+            inputTitle.style.flexShrink = 1f;
+            inputRow.Add(inputTitle);
+            inputRow.Add(_theme.CreateActionButton("Reset Input", _theme.Sky, () =>
+            {
+                services.Input.Reset();
+                RefreshView();
+            }));
+            inputCard.Add(inputRow);
+            _contentHost.Add(inputCard);
+
+            // Data Registry
+            var dataCard = _theme.CreateCard();
+            var dataRow = new VisualElement();
+            dataRow.style.flexDirection = FlexDirection.Row;
+            dataRow.style.alignItems = Align.Center;
+            dataRow.style.justifyContent = Justify.SpaceBetween;
+            var dataTitle = new Label(
+                $"Data Registry   •   Tables: {services.Data.LoadedTableCount}   •   Owned Leases: {services.Data.OwnedLeaseCount}");
+            dataTitle.style.fontSize = 12f;
+            dataTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            dataTitle.style.color = _theme.TextPrimary;
+            dataTitle.style.whiteSpace = WhiteSpace.Normal;
+            dataTitle.style.flexShrink = 1f;
+            dataRow.Add(dataTitle);
+            dataRow.Add(_theme.CreateActionButton("Unload Tables", _theme.Amber, () =>
+            {
+                services.Data.UnloadAll();
+                RefreshView();
+            }));
+            dataCard.Add(dataRow);
+            _contentHost.Add(dataCard);
+
+            // Command Queue / Sequences
+            var seqCard = _theme.CreateCard();
+            var seqRow = new VisualElement();
+            seqRow.style.flexDirection = FlexDirection.Row;
+            seqRow.style.alignItems = Align.Center;
+            seqRow.style.justifyContent = Justify.SpaceBetween;
+            string currentStep = string.IsNullOrEmpty(services.Sequences.CurrentStepName) ? "Idle" : services.Sequences.CurrentStepName;
+            var seqTitle = new Label(
+                $"Sequences   •   Running: {services.Sequences.IsRunning} ({currentStep})   •   Pending: {services.Sequences.PendingCount}   •   Paused: {services.Sequences.IsPaused}");
+            seqTitle.style.fontSize = 12f;
+            seqTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            seqTitle.style.color = _theme.TextPrimary;
+            seqTitle.style.whiteSpace = WhiteSpace.Normal;
+            seqTitle.style.flexShrink = 1f;
+            seqRow.Add(seqTitle);
+
+            var seqBtns = new VisualElement();
+            seqBtns.style.flexDirection = FlexDirection.Row;
+            seqBtns.Add(_theme.CreateActionButton(
+                services.Sequences.IsPaused ? "Resume" : "Pause",
+                services.Sequences.IsPaused ? _theme.Emerald : _theme.Amber,
+                () =>
+                {
+                    services.Sequences.IsPaused = !services.Sequences.IsPaused;
+                    RefreshView();
+                }));
+            seqBtns.Add(_theme.CreateActionButton("Cancel Queue", _theme.Rose, () =>
+            {
+                services.Sequences.CancelAll();
+                RefreshView();
+            }));
+            seqRow.Add(seqBtns);
+            seqCard.Add(seqRow);
+            _contentHost.Add(seqCard);
         }
 
         private VisualElement CreateVolumeRow(

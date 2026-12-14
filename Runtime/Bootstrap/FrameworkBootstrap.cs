@@ -30,6 +30,7 @@ namespace ZeffStudio.Framework.Bootstrap
 
         [Header("UI & Persistence (Optional)")]
         [SerializeField] private Transform uiRoot;
+        [SerializeField] private bool blockUiInputDuringTransitions = true;
         [SerializeField] private bool autoLoadAudioSettings;
         [SerializeField] private bool autoSaveAudioSettings;
         [SerializeField] private string audioSettingsSlotKey = AudioSettingsSaveAdapter.DefaultSlotKey;
@@ -38,6 +39,7 @@ namespace ZeffStudio.Framework.Bootstrap
         private GameObject _poolsRoot;
         private GameObject _generatedUiRoot;
         private System.IDisposable _audioAutoSaveHandle;
+        private System.IDisposable _uiInputBridgeHandle;
 
         /// <summary>
         /// Accesses the hosted <see cref="FrameworkServices"/>. Lazily initializes if accessed
@@ -86,6 +88,12 @@ namespace ZeffStudio.Framework.Bootstrap
         private void OnDestroy()
         {
             SceneManager.sceneUnloaded -= HandleSceneUnloaded;
+
+            if (_uiInputBridgeHandle != null)
+            {
+                _uiInputBridgeHandle.Dispose();
+                _uiInputBridgeHandle = null;
+            }
 
             if (_audioAutoSaveHandle != null)
             {
@@ -145,6 +153,11 @@ namespace ZeffStudio.Framework.Bootstrap
                 logLevel: logLevel,
                 instanceName: gameObject.name,
                 uiRoot: resolvedUiRoot);
+
+            if (blockUiInputDuringTransitions)
+            {
+                _uiInputBridgeHandle = UIInputBridge.AttachTransitionBlocker(_services.UI, _services.Input);
+            }
 
             string slotKey = string.IsNullOrWhiteSpace(audioSettingsSlotKey)
                 ? AudioSettingsSaveAdapter.DefaultSlotKey

@@ -197,12 +197,12 @@ namespace ZeffStudio.Framework.Editor
                 {
                     new GuideFact("Entry Point", "FrameworkServices / FrameworkBootstrap"),
                     new GuideFact("Khởi tạo", "Awake() trong scene startup"),
-                    new GuideFact("Dispose order", "UI → SceneFlow → Audio → Pools → Addr → Time → Events"),
+                    new GuideFact("Dispose order", "UI → Scene → Audio → Pools → Data → Addr → Seq → Input → Time → Events"),
                     new GuideFact("Singleton", "Không sử dụng")
                 },
                 "FrameworkServices services = bootstrap.Services;\nvar leases = new LeaseBag();\n// OnDestroy():\nleases.Dispose();",
                 "#if ZEFF_UNITASK && !ZEFF_DISABLE_UNITASK\nusing Cysharp.Threading.Tasks;\nusing ZeffStudio.Framework.UniTaskIntegration;\n#endif\nFrameworkServices services = bootstrap.Services;",
-                "#6366f1", "Root • 8 Modules"),
+                "#6366f1", "Root • 11 Modules"),
 
             new GuideTopic(
                 1, "02", "Addressables", "CORE",
@@ -218,12 +218,12 @@ namespace ZeffStudio.Framework.Editor
                 {
                     new GuideFact("Entry Point", "services.Addressables"),
                     new GuideFact("Ownership", "AssetLease<T> / AssetGroupLease<T> / InstanceLease"),
-                    new GuideFact("Init / Dispose", "Khởi tạo #4 • Dispose #5"),
+                    new GuideFact("Init / Dispose", "Khởi tạo #6 • Dispose #6"),
                     new GuideFact("Tương thích", "Addressables 1.21+ và 2.x")
                 },
                 "AssetLease<Sprite> lease = _leases.Add(\n    await services.Addressables.LoadAssetAsync<Sprite>(iconRef, ct));\niconImage.sprite = lease.Asset;\n\nAssetGroupLease<AudioClip> pack =\n    await services.Addressables.LoadAssetsByLabelAsync<AudioClip>(\"sfx_ui\", ct);",
                 "AssetLease<Sprite> lease = _leases.Add(\n    await services.Addressables.LoadAssetUniTaskAsync<Sprite>(iconRef, ct));\niconImage.sprite = lease.Asset;\n\nbool ok = await services.Addressables\n    .DownloadDependenciesUniTaskAsync(\"dlc_pack\", progress, maxRetries: 2, ct);",
-                "#38bdf8", "Init #4 • Dispose #5"),
+                "#38bdf8", "Init #6 • Dispose #6"),
 
             new GuideTopic(
                 2, "03", "Pooling", "CORE",
@@ -239,12 +239,12 @@ namespace ZeffStudio.Framework.Editor
                 {
                     new GuideFact("Entry Point", "services.Pools (PoolRegistry)"),
                     new GuideFact("Prewarm", "PrewarmAsync / PrewarmSpreadAsync"),
-                    new GuideFact("Init / Dispose", "Khởi tạo #5 • Dispose #4"),
+                    new GuideFact("Init / Dispose", "Khởi tạo #8 • Dispose #4"),
                     new GuideFact("Auto-Return", "PooledVfxAutoReturn (lifetime / ParticleSystem)")
                 },
                 "var pool = services.Pools.CreateAddressablesPrefabPool<PooledProjectileExample>(\n    bulletRef, new PoolOptions { MaxSize = 32 }, gameObject.scene);\nawait pool.PrewarmSpreadAsync(12, instancesPerFrame: 2, cancellationToken: ct);\nvar bullet = pool.Rent(pos, rot);\npool.Return(bullet);",
                 "var pool = services.Pools.CreateAddressablesPrefabPool<PooledProjectileExample>(\n    bulletRef, new PoolOptions { MaxSize = 32 }, gameObject.scene);\nawait pool.PrewarmSpreadUniTaskAsync(12, instancesPerFrame: 2, ct: ct);\nvar bullet = await pool.RentUniTaskAsync(pos, rot, cancellationToken: ct);",
-                "#34d399", "Init #5 • Dispose #4"),
+                "#34d399", "Init #8 • Dispose #4"),
 
             new GuideTopic(
                 3, "04", "Audio", "CORE",
@@ -260,12 +260,12 @@ namespace ZeffStudio.Framework.Editor
                 {
                     new GuideFact("Entry Point", "services.Audio (.Volume / .Music / .Sfx)"),
                     new GuideFact("Ducking", "Music.AcquireDuckLease(0.3f, 0.2f)"),
-                    new GuideFact("Init / Dispose", "Khởi tạo #6 • Dispose #3"),
+                    new GuideFact("Init / Dispose", "Khởi tạo #9 • Dispose #3"),
                     new GuideFact("Handle", "Generational AudioPlaybackHandle")
                 },
                 "await services.Audio.Music.PlayCueAsync(bgmCue, cancellationToken: ct);\nusing (services.Audio.Music.AcquireDuckLease(0.3f, 0.2f))\n{\n    AudioPlaybackHandle sfx = await services.Audio.Sfx.PlayCueAsync(hitCue, pos, ct);\n    sfx.Stop();\n}",
                 "await services.Audio.Music.PlayCueUniTaskAsync(bgmCue, cancellationToken: ct);\nAudioPlaybackHandle sfx = await services.Audio.Sfx\n    .PlayCueUniTaskAsync(hitCue, pos, ct);\nsfx.Stop();",
-                "#fbbf24", "Init #6 • Dispose #3"),
+                "#fbbf24", "Init #9 • Dispose #3"),
 
             new GuideTopic(
                 4, "05", "Events & Save", "ĐỢT 1",
@@ -282,11 +282,11 @@ namespace ZeffStudio.Framework.Editor
                     new GuideFact("Entry Point", "services.Events & services.Save"),
                     new GuideFact("Storage", "persistentDataPath/ZeffSave (*.json / *.bak)"),
                     new GuideFact("Migration", "ISaveMigration nối chuỗi v1 → v2 → v3"),
-                    new GuideFact("Init / Dispose", "Events #1/#7 • Save #2")
+                    new GuideFact("Init / Dispose", "Events #1/#10 • Save #2")
                 },
                 "_leases.Add(services.Events.Subscribe<DamageEvent>(e => UpdateHp(e.Amount), priority: 10));\nservices.Events.Publish(new DamageEvent(25));\n\nSaveLoadResult<Profile> res = await services.Save.LoadAsync<Profile>(\"profile\", 2);\n_leases.Add(AudioSettingsSaveAdapter.AttachAutoSave(services.Save, services.Audio.Volume));",
                 "SaveLoadResult<Profile> res = await services.Save\n    .LoadUniTaskAsync<Profile>(\"profile\", targetSchemaVersion: 2, ct: ct);\n\nbool ok = await services.Save\n    .SaveUniTaskAsync(\"profile\", res.Data, schemaVersion: 2, ct: ct);",
-                "#ec4899", "Init #1/#2 • Dispose #7"),
+                "#ec4899", "Init #1/#2 • Dispose #10"),
 
             new GuideTopic(
                 5, "06", "SceneFlow & UI", "ĐỢT 1",
@@ -302,12 +302,12 @@ namespace ZeffStudio.Framework.Editor
                 {
                     new GuideFact("Entry Point", "services.SceneFlow & services.UI"),
                     new GuideFact("Ownership", "SceneLease & UIViewHandle (InstanceLease)"),
-                    new GuideFact("Init / Dispose", "SceneFlow #7/#2 • UI #8/#1"),
+                    new GuideFact("Init / Dispose", "SceneFlow #10/#2 • UI #11/#1"),
                     new GuideFact("Cache Key", "Chuẩn hóa theo GUID qua DescribeKey")
                 },
                 "SceneLease level = await services.SceneFlow.LoadSceneAsync(\n    SceneLoadRequest.FromAddressables(\"scene/gameplay\", LoadSceneMode.Single), ct: ct);\n\nUIViewHandle popup = await services.UI.ShowAsync(\n    \"ui/confirm_popup\", UILayer.Popup, lifetime: UIViewLifetime.Pooled, cancellationToken: ct);\nservices.UI.TryHandleBack();",
                 "SceneLease level = await services.SceneFlow.LoadSceneUniTaskAsync(\n    SceneLoadRequest.FromAddressables(\"scene/gameplay\", LoadSceneMode.Additive), ct: ct);\nawait level.UnloadUniTaskAsync();\n\nUIViewHandle popup = await services.UI.ShowUniTaskAsync(\"ui/confirm_popup\", UILayer.Popup, ct);",
-                "#14b8a6", "Init #7/#8 • Dispose #2/#1"),
+                "#14b8a6", "Init #10/#11 • Dispose #2/#1"),
 
             new GuideTopic(
                 6, "07", "Time & State", "ĐỢT 2",
@@ -323,15 +323,37 @@ namespace ZeffStudio.Framework.Editor
                 {
                     new GuideFact("Entry Point", "services.Time & AsyncStateMachine<T>"),
                     new GuideFact("Namespace", "ZeffStudio.Framework.Timing / StateMachine"),
-                    new GuideFact("Init / Dispose", "Time #3/#6 • FSM do caller sở hữu"),
+                    new GuideFact("Init / Dispose", "Time #3/#9 • FSM do caller sở hữu"),
                     new GuideFact("Transition", "RejectIfTransitioning / CancelAndReplace")
                 },
                 "using (services.Time.Scale.AcquirePauseLease(\"PausePopup\"))\n{\n    // timeScale = 0 tới khi mọi PauseLease release\n}\nTimerHandle cd = services.Time.Timers.Schedule(2f, OnReady, useUnscaledTime: true);\n\nawait fsm.ChangeStateAsync(new GameplayState(), StateTransitionPolicy.CancelAndReplace, ct);",
                 "using (services.Time.Scale.AcquirePauseLease(\"PausePopup\"))\n{\n    await fsm.ChangeStateUniTaskAsync(\n        new GameplayState(), StateTransitionPolicy.CancelAndReplace, ct);\n}",
-                "#f97316", "Init #3 • Dispose #6"),
+                "#f97316", "Init #3 • Dispose #9"),
 
             new GuideTopic(
-                7, "08", "Task / UniTask", "ASYNC",
+                7, "08", "Input, Data & Seq", "ĐỢT 4",
+                "Bindable, Input Lease, Data Registry & Sequence",
+                "BindableProperty<T> đồng bộ UI không cần UniRx; InputContextService xếp chồng ngữ cảnh & block lease; DataRegistry giữ bảng Addressables O(1); AsyncSequenceBuilder + CommandQueue điều phối chuỗi bất đồng bộ.",
+                new[]
+                {
+                    "Input dùng namespace ZeffStudio.Framework.InputRouting để không che khuất UnityEngine.Input.",
+                    "UIInputBridge nối tự động UIManager.InputLockChanged với InputContextService.",
+                    "DataRegistry giữ AssetLease<TTable> cho ScriptableDataTable và release ngay TextAsset sau khi parse JSON.",
+                    "AsyncSequence hỗ trợ Parallel, Retry, WithTimeout, rollback LIFO và delay tôn trọng TimeService pause."
+                },
+                new[]
+                {
+                    new GuideFact("Entry Point", "services.Input / .Data / .Sequences / CreateSequence()"),
+                    new GuideFact("Observables", "BindableProperty<T> & BindableList<T>"),
+                    new GuideFact("Data Table", "ScriptableDataTable / JSON / LoadByLabel O(1)"),
+                    new GuideFact("Init / Dispose", "Input #4/#8 • Seq #5/#7 • Data #7/#5")
+                },
+                "_leases.Add(hp.Bind(val => hpText.text = val.ToString()));\nusing (_leases.Add(services.Input.BlockGameplay(\"Cutscene\")))\n{\n    var table = await services.Data.LoadScriptableTableAsync<ItemTable, string, ItemRow>(\"data/items\", ct);\n    await services.CreateSequence()\n        .Do(\"Init\", () => Grant(table.GetRequired(\"potion\")))\n        .Delay(0.5f)\n        .ExecuteAsync(ct);\n}",
+                "var table = await services.Data.LoadScriptableTableUniTaskAsync<ItemTable, string, ItemRow>(\"data/items\", ct);\nawait services.CreateSequence()\n    .ThenUniTask(\"Load\", async token => await LoadStepAsync(token))\n    .ExecuteUniTaskAsync(ct);\nawait services.Sequences.EnqueueUniTaskAsync(\"Turn\", ct2 => RunTurnAsync(ct2), ct);",
+                "#10b981", "Batch 4 • v0.5.0"),
+
+            new GuideTopic(
+                8, "09", "Task / UniTask", "ASYNC",
                 "Chuyển đổi song song Task & UniTask",
                 "Core assemblies không tham chiếu UniTask trực tiếp. Khi cài com.cysharp.unitask, versionDefines tự bật ZEFF_UNITASK để mở toàn bộ extension *UniTaskAsync.",
                 new[]
@@ -344,7 +366,7 @@ namespace ZeffStudio.Framework.Editor
                 {
                     new GuideFact("Scripting Defines", "ZEFF_UNITASK / ZEFF_DISABLE_UNITASK"),
                     new GuideFact("Assembly riêng", "ZeffStudio.Framework.UniTask.asmdef"),
-                    new GuideFact("Extension Class", "*UniTaskExtensions (6 module)"),
+                    new GuideFact("Extension Class", "*UniTaskExtensions (8 module)"),
                     new GuideFact("Trạng thái", "Xem badge trên thanh trên cùng")
                 },
                 "AssetLease<Sprite> lease =\n    await services.Addressables.LoadAssetAsync<Sprite>(key, ct);",
@@ -357,7 +379,7 @@ namespace ZeffStudio.Framework.Editor
             new WizardStepData(
                 "01", "Bootstrap",
                 "Đặt FrameworkBootstrap vào scene đầu tiên",
-                "Đây là bước duy nhất để khởi động đủ 8 module runtime mà không cần Singleton global.",
+                "Đây là bước duy nhất để khởi động đủ 11 module runtime mà không cần Singleton global.",
                 "create_bootstrap",
                 "FrameworkServices services = bootstrap.Services;"),
             new WizardStepData(
@@ -369,13 +391,13 @@ namespace ZeffStudio.Framework.Editor
             new WizardStepData(
                 "03", "Audio",
                 "Cấu hình AudioMixer, AudioCue & Ducking",
-                "Mở Project Validator để kiểm tra nhanh AudioConfig, AudioCue thiếu clip hoặc PoolConfig sai giới hạn.",
+                "Mở Project Validator để kiểm tra nhanh AudioConfig, AudioCue thiếu clip hoặc DataTable lỗi dữ liệu.",
                 "open_debugger",
                 "await services.Audio.Music.PlayCueAsync(bgmCue, cancellationToken: ct);\nusing (services.Audio.Music.AcquireDuckLease(0.3f, 0.2f)) { }"),
             new WizardStepData(
                 "04", "Hoàn tất",
-                "Sẵn sàng phát triển game trên v0.4.0",
-                "Nhấn Play để theo dõi live lease, thanh dung lượng pool, SFX, UI stack và Time trong Framework Debugger.",
+                "Sẵn sàng phát triển game trên v0.5.0",
+                "Nhấn Play để theo dõi live lease, pool, SFX, UI stack, Input context, DataTable và Command Queue trong Debugger.",
                 "toggle_flag",
                 "// Đổi sang UniTask bất cứ lúc nào khi cài com.cysharp.unitask:\nAssetLease<Sprite> lease =\n    await services.Addressables.LoadAssetUniTaskAsync<Sprite>(key, ct);")
         };

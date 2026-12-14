@@ -7,13 +7,14 @@ using UnityEngine.UIElements;
 using ZeffStudio.Framework.Audio;
 using ZeffStudio.Framework.Bootstrap;
 using ZeffStudio.Framework.Common;
+using ZeffStudio.Framework.Data;
 using ZeffStudio.Framework.Pooling;
 
 namespace ZeffStudio.Framework.Editor
 {
     /// <summary>
     /// UI Toolkit project validator scanning <see cref="AudioConfig"/>, <see cref="AudioCue"/>,
-    /// <see cref="PoolConfig"/>, active scene <see cref="FrameworkBootstrap"/> hosts, and async flags.
+    /// <see cref="PoolConfig"/>, <see cref="DataTableAssetBase"/>, active scene <see cref="FrameworkBootstrap"/> hosts, and async flags.
     /// Open via: Window -> Zeff Studio -> Framework Validator.
     /// </summary>
     public sealed class FrameworkValidatorWindow : EditorWindow
@@ -85,7 +86,7 @@ namespace ZeffStudio.Framework.Editor
             title.style.fontSize = 15f;
             title.style.unityFontStyleAndWeight = FontStyle.Bold;
             title.style.color = _theme.TextPrimary;
-            var sub = new Label("Kiểm tra AudioConfig, AudioCue, PoolConfig và FrameworkBootstrap trong project.");
+            var sub = new Label("Kiểm tra AudioConfig, AudioCue, PoolConfig, DataTable và FrameworkBootstrap trong project.");
             sub.style.fontSize = 11f;
             sub.style.color = _theme.TextMuted;
             titleCol.Add(title);
@@ -142,6 +143,7 @@ namespace ZeffStudio.Framework.Editor
             ValidateAudioConfigs();
             ValidateAudioCues();
             ValidatePoolConfigs();
+            ValidateDataTables();
             ValidateActiveSceneBootstrap();
             RenderIssues();
         }
@@ -252,6 +254,42 @@ namespace ZeffStudio.Framework.Editor
                     _issues.Add(new ValidationIssue(
                         IssueSeverity.Warning, "PoolConfig", $"'{cfg.name}': initialSize > maxSize",
                         $"initialSize ({cfg.initialSize}) vượt quá maxSize ({cfg.maxSize}); Prewarm sẽ bị kẹp ở maxSize.", cfg));
+                }
+            }
+        }
+
+        private void ValidateDataTables()
+        {
+            string[] guids = AssetDatabase.FindAssets("t:DataTableAssetBase");
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                DataTableAssetBase table = AssetDatabase.LoadAssetAtPath<DataTableAssetBase>(path);
+                if (table == null) continue;
+
+                if (table.RawRowCount == 0)
+                {
+                    _issues.Add(new ValidationIssue(
+                        IssueSeverity.Warning,
+                        "DataTable",
+                        $"'{table.name}' chưa có dòng dữ liệu",
+                        "Bảng dữ liệu đang rỗng (0 dòng).",
+                        table));
+                    continue;
+                }
+
+                IReadOnlyList<string> errors = table.ValidateRows();
+                if (errors != null)
+                {
+                    for (int e = 0; e < errors.Count; e++)
+                    {
+                        _issues.Add(new ValidationIssue(
+                            IssueSeverity.Error,
+                            "DataTable",
+                            $"'{table.name}': lỗi dữ liệu",
+                            errors[e],
+                            table));
+                    }
                 }
             }
         }

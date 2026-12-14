@@ -1,0 +1,17 @@
+{
+  "name": "ZeffStudio.Framework.Sequencing",
+  "rootNamespace": "ZeffStudio.Framework.Sequencing",
+  "references": [
+    "ZeffStudio.Framework.Common",
+    "ZeffStudio.Framework.Time"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

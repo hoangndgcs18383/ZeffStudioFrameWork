@@ -1,0 +1,16 @@
+{
+  "name": "ZeffStudio.Framework.Observables",
+  "rootNamespace": "ZeffStudio.Framework.Observables",
+  "references": [
+    "ZeffStudio.Framework.Common"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
